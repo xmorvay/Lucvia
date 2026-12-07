@@ -311,10 +311,15 @@ pub fn answers() -> bool {
 }
 
 /// The render size on the path DLSS or FSR answers for an output of `width` x
-/// `height`: each side the scale taken of the output's, to the nearest
-/// line of the title's grid ([`GRID`]) that is not past the output's.
+/// `height`: native uses the output size; smaller sizes follow the title's grid.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
-    let scale = f64::from(f32::from_bits(taken() as u32));
+    scaled_render_size(width, height, f64::from(f32::from_bits(taken() as u32)))
+}
+
+fn scaled_render_size(width: i32, height: i32, scale: f64) -> (i32, i32) {
+    if scale == 1.0 && width > 0 && height > 0 {
+        return (width, height);
+    }
     let side = |output: i32| {
         let lines = (f64::from(output) * scale / f64::from(GRID) + 0.5).floor() as i32;
         lines.min(output / GRID).max(1) * GRID
@@ -1789,6 +1794,14 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
 #[cfg(test)]
 mod tests {
     use super::{History, parse_negate_jitter};
+
+    #[test]
+    fn native_keeps_output_dimensions_while_upscaling_uses_the_grid() {
+        use super::scaled_render_size;
+        assert_eq!(scaled_render_size(1920, 1080, 1.0), (1920, 1080));
+        assert_eq!(scaled_render_size(1920, 1080, 0.77), (1472, 832));
+        assert_eq!(scaled_render_size(1920, 1080, 0.667), (1280, 720));
+    }
 
     const NGX_SUCCESS: u32 = 1;
     const NGX_FAIL: u32 = 0xBAD0_0000;
