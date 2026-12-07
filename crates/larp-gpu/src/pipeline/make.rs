@@ -1479,9 +1479,14 @@ fn listed() {
         // What is read here is also what the first save of the list needs
         // of the files (`super::created::seed`), so that the blobs' writer
         // does not read and key them again; only when both read whole.
+        let mut deferred = Vec::new();
         let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
             let p = shared(pending);
-            queue(&p);
+            if keep_drawn_pipelines_enabled() && !p.computes() && !drawn_before(p.key()) && !with_variant.contains(p.key()) {
+                deferred.push(p.clone());
+            } else {
+                queue(&p);
+            }
             queued += 1;
             // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
             // quad sample mask (the title's dithered fade-in), not only those
@@ -1504,6 +1509,9 @@ fn listed() {
             }
             p
         }));
+        for p in deferred {
+            queue(&p);
+        }
         let without_shader = match read {
             Some(Ok(read)) => {
                 let n = read.without_shader;
