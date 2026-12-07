@@ -147,3 +147,9 @@ Huge thanks to everyone whose PRs, debugging, DRED/RGD captures, and hardware te
 - **Fluxer Community Moderators:** **Xinsys** (`Xinsys#6772`) and **NotPecunia** (`9soqko#7988`).
 
 Licensed under **GPL-3.0-or-later**. See [LICENSE](LICENSE).
+
+## LyHashira source build
+
+The Windows compatibility-layer workspace is in [src](src). Its [GPL license](src/LICENSE) and [upstream documentation](src/docs) are included.
+
+Run `build.bat` with the pinned Rust MSVC toolchain and a recent x64 DXC on PATH. Install the matching D3D12 and AMD FidelityFX runtime files next to `src/target/release/larp.exe`. Run `play-amd.bat` with your own game directory as its argument.
