@@ -21,6 +21,20 @@ Use `target/release/lucvia.exe run --help` to see the available profiles and
 launch options. The AMD preset is not a recommendation for NVIDIA systems.
 For plain game activity, use **User Settings > Registered Games** in the Discord desktop app and add the running `lucvia.exe`. This does not send a Rich Presence card.
 
+Keyboard and mouse
+------------------
+
+The supplied `controls.ini` uses WASD on a Turkish Q keyboard. On foot, left
+click attacks and right click aims or focuses. When the player is confirmed
+unarmed, left click sends melee (X) instead of fire (RT), even without focus.
+When armed or when the weapon state is unknown, left click keeps its fire
+binding. Set `lmb_melee = 0` to keep that binding while unarmed too.
+
+While focused and unarmed, F punches (X) and R guards (A, the same button as
+Enter). Outside that context, F is the vehicle key and R sends no pad button.
+B still sends contextual X. Change `focused_punch` and `focused_guard` to
+rebind the focused actions. The game selects the animation.
+
 Updating
 --------
 
