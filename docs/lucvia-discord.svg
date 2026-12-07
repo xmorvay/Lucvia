@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Lucvia mark</title>
+  <defs>
+    <radialGradient id="background" cx="0.2" cy="0.08" r="0.95">
+      <stop stop-color="#252550"/>
+      <stop offset="1" stop-color="#0b1020"/>
+    </radialGradient>
+    <linearGradient id="mark" x2="1" y2="1">
+      <stop stop-color="#e5faff"/>
+      <stop offset="0.55" stop-color="#a6deff"/>
+      <stop offset="1" stop-color="#8a84ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#background)" d="M0 0h1024v1024H0z"/>
+  <circle cx="512" cy="512" r="360" fill="none" stroke="#b8c6fb" stroke-opacity=".16" stroke-width="2"/>
+  <path fill="#7166ed" fill-opacity=".22" d="m373 321 114-58v369h276l-105 106H373z" transform="translate(18 18)"/>
+  <path fill="url(#mark)" d="m373 321 114-58v369h276l-105 106H373z"/>
+  <path fill="#c8f6ff" d="M662 356h96v96h-96z" transform="rotate(45 710 404)"/>
+</svg>

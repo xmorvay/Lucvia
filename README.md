@@ -1,18 +1,50 @@
-# Lucvia
+Lucvia
+======
 
-Lucvia is a Windows compatibility-layer fork of [LARP](https://github.com/larpcity/larp).
+Lucvia is an x86-64 Windows compatibility layer for supported Xbox Series titles.
+It is based on LARP and adds live input switching, an in-game quit option, and
+optional Discord Rich Presence. No game files are included.
 
-Build from the repository root with `build.bat`. The output is `target/release/lucvia.exe`. Install the matching D3D12 and AMD FidelityFX runtime files next to it, then run `play-amd.bat "D:\Games\GameFolder"` with your own supported game directory.
+Quick Start
+-----------
 
-- **Quit:** F10 → Display → Menu → Quit game. Confirm twice. In the classic menu, Quit game is on the Picture tab.
-- **Input:** With `LARP_CONTROLS=auto`, controller activity temporarily takes priority and mouse and keyboard return when the controller goes idle. In automatic prompt mode, newly loaded game prompts follow the latest input. A screen that has already loaded its icons may need to be reopened. Use F10 → Controls → Mouse and keyboard to enable or disable it live.
-- **Right stick:** Hold **Alt** and move the mouse for relative analog input, or hold **Mouse5** and drag to place the stick. **I/J/K/L** move it using the keyboard. The default `R` key stays bound to the Xbox **X** button.
-- **Discord Rich Presence:** Set `LUCVIA_DISCORD_APP_ID` to the public Application ID of your Discord application and run Lucvia while the Discord desktop app is running. Presence uses local Discord IPC and displays the application name, a play status and elapsed time.
+* Download the Windows x64 package from [Releases](https://github.com/xmorvay/Lucvia/releases).
+* See [Installation and updates](docs/releases.md) for the required runtimes and launch command.
+* Build from source: run `build.bat` with the Microsoft C++ build tools and Windows SDK with DXC installed. The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml).
+* Run the tests: `cargo test --locked --workspace`.
+* Report a bug: open a [GitHub issue](https://github.com/xmorvay/Lucvia/issues) with the build, GPU driver, and logs from `lucvia.exe zip-logs`.
 
-## Documentation
+Essential Documentation
+-----------------------
 
-- [Configuration and launch switches](docs/environment-variables.md)
-- [Controls and input](docs/controls-and-input.md)
-- [Upstream source and release notes](https://github.com/larpcity/larp/releases)
+* [Configuration and launch switches](docs/environment-variables.md). Lucvia retains the `LARP_*` names for launcher compatibility.
+* [Controls and input](docs/controls-and-input.md). With `LARP_CONTROLS=auto`, newly loaded prompts follow the active input. Reopen a screen if it has already loaded its icons.
+* To exit from the game, open **F10 > Display > Menu > Quit game** and confirm twice. In the classic menu, use the **Picture** tab.
+* [License](LICENSE). Lucvia is distributed under GPL-3.0-or-later.
 
-Lucvia keeps the upstream `LARP_*` environment variable names for launcher compatibility. The [GPL license](LICENSE) and original notices apply to the inherited code.
+Discord Rich Presence
+---------------------
+
+Create an application named **Lucvia** in the [Discord Developer Portal](https://discord.com/developers/applications).
+Set `LUCVIA_DISCORD_APP_ID` to its public Application ID before launching Lucvia.
+For the Lucvia artwork, export the [1024 × 1024 mark](docs/lucvia-discord.svg) to
+PNG, upload it as a Rich Presence asset named `lucvia`, and set
+`LUCVIA_DISCORD_ASSET=lucvia` before launching.
+
+With the Discord desktop app open and activity sharing enabled, the card shows
+**Playing with Lucvia**, the active Series S or Series X profile, and elapsed time.
+Leave the Application ID unset to disable presence. No Discord token is needed.
+
+Development
+===========
+
+* Launcher and CLI: [apps/larp](apps/larp)
+* Shader translation: [crates/larp-shader](crates/larp-shader)
+* D3D12 pipelines and caching: [crates/larp-gpu](crates/larp-gpu)
+* [Replacement shaders](shaders/replace/README.md)
+* [Contribution guidelines](CONTRIBUTING.md)
+
+Acknowledgements
+================
+
+Thanks to [larpcity/larp](https://github.com/larpcity/larp) and [xcl-dev/xcl](https://github.com/xcl-dev/xcl).
