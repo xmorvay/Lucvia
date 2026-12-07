@@ -2366,6 +2366,9 @@ pub fn handle_window_message(
                         RAW_DY.fetch_add(m.lLastY, Ordering::Relaxed);
                         if m.lLastX != 0 || m.lLastY != 0 {
                             crate::vehicle::note_mouse_motion();
+                            if mnk_enabled() && !crate::settings::is_open() {
+                                larp_game::prompts::hook::note_input(false);
+                            }
                         }
                         // The direct camera's share (LARP_MOUSE_CAMERA=direct; nothing otherwise).
                         if !RIGHT_STICK_MOUSE_ACTIVE.load(Ordering::Relaxed) {

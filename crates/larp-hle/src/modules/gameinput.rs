@@ -812,6 +812,8 @@ struct Slot {
 
 struct State {
     mapped: bool,
+    previous_prompt_pads: [PadState; PADS],
+    previous_prompt_keys: [bool; 256],
     taps: [taps::Taps; FALLBACK + 1],
     slots: [Slot; DEVICES],
     callbacks: Vec<Registration>,
@@ -868,6 +870,8 @@ impl Hub {
             source: Mutex::new(source),
             state: Mutex::new(State {
                 mapped: true,
+                previous_prompt_pads: [PadState::default(); PADS],
+                previous_prompt_keys: [false; 256],
                 taps: Default::default(),
                 slots: Default::default(),
                 callbacks: Vec::new(),
@@ -1005,6 +1009,26 @@ impl State {
         if blocked {
             pads = pads.map(|p| p.map(|_| PadState::default()));
             keys.clear();
+        }
+        if !blocked && larp_game::prompts::hook::follows_input() {
+            let mut pad_activity = false;
+            for (pad, previous) in pads.iter().zip(&mut self.previous_prompt_pads) {
+                let pad = pad.unwrap_or_default();
+                pad_activity |= pad.buttons & !previous.buttons != 0
+                    || (!previous.pressed() && pad.pressed());
+                *previous = pad;
+            }
+            let mut held = [false; 256];
+            for key in &keys {
+                held[usize::from(key.virtual_key)] = true;
+            }
+            let key_activity = held.iter().zip(self.previous_prompt_keys).any(|(&held, was)| held && !was);
+            self.previous_prompt_keys = held;
+            if pad_activity {
+                larp_game::prompts::hook::note_input(true);
+            } else if key_activity && mouse::mnk_enabled() {
+                larp_game::prompts::hook::note_input(false);
+            }
         }
         let any_pad = pads.iter().any(Option::is_some);
         let keyboard_available =

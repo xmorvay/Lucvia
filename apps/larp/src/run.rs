@@ -137,42 +137,27 @@ pub fn run(
     }
     // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
     // and PC Keyboard key-cap prompts:
-    //   LARP_PROMPTS=auto (default), chosen once at start:
-    //     LARP_CONTROLS=mnk                      -> keyboard key caps
-    //     a DualSense/DS4 pad is connected       -> PlayStation prompts
-    //     LARP_CONTROLS=pad, or an XInput pad    -> stock Xbox prompts
-    //     no controller at all                   -> keyboard key caps
-    //   LARP_PROMPTS=playstation|ps|dualsense: force PlayStation prompts
-    //   LARP_PROMPTS=keys|keycaps|keyboard|kb: force PC keyboard key-cap prompts
-    //   LARP_PROMPTS=xbox: keep stock Xbox prompts
     {
-        let style = match prompts_asked(std::env::var_os("LARP_PROMPTS").as_deref()) {
-            PromptsAsked::Auto => auto_prompt_style(),
+        use larp_game::prompts::{Style, hook::Mode};
+        use larp_hle::modules::gameinput::mouse::ControlsMode;
+        let mode = match prompts_asked(std::env::var_os("LARP_PROMPTS").as_deref()) {
             PromptsAsked::Xbox => None,
-            PromptsAsked::Forced(style) => Some(style),
-        };
-        if let Some(style) = style {
-            let label = match style {
-                larp_game::prompts::Style::PlayStation => "PlayStation symbols",
-                larp_game::prompts::Style::KeyCaps => "Keyboard key caps",
-            };
-            
-            if style == larp_game::prompts::Style::KeyCaps
-                && larp_hle::modules::gameinput::mouse::mnk_enabled()
-            {
-                larp_game::prompts::use_bound_keys(
-                    larp_hle::modules::gameinput::mouse::bound_keys(),
-                );
+            PromptsAsked::Forced(style) => Some(Mode::Fixed(style)),
+            PromptsAsked::Auto if larp_hle::modules::gameinput::mouse::controls_mode() == ControlsMode::Auto => {
+                let initial = auto_prompt_style();
+                Some(Mode::Follow { initial_pad: initial != Some(Style::KeyCaps), pad: initial.filter(|style| *style == Style::PlayStation) })
             }
-            
-            if let Some(b) = build {
-                match unsafe { larp_game::prompts::hook::install(&image, b.key_prompts, style) } {
-                    Ok(()) => println!("prompts        {label}: hook placed"),
-                    Err(refused) => println!("prompts        {label}: {refused}"),
-                }
+            PromptsAsked::Auto => auto_prompt_style().map(Mode::Fixed),
+        };
+        if let (Some(mode), Some(build)) = (mode, build) {
+            if larp_hle::modules::gameinput::mouse::mnk_enabled() {
+                larp_game::prompts::use_bound_keys(larp_hle::modules::gameinput::mouse::bound_keys());
+            }
+            match unsafe { larp_game::prompts::hook::install(&image, build.key_prompts, mode) } {
+                Ok(()) => println!("prompts        icon hook placed"),
+                Err(refused) => println!("prompts        {refused}"),
             }
         }
-        larp_hle::modules::gameinput::install_dualsense_triggers();
     }
     // Reserve a virtual-only cushion below 4 GiB before the host D3D12 device
     // (e.g. AMD `amdxc64.dll`) is created, so the title's 32-bit descriptor
