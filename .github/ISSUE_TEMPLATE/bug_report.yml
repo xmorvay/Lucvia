@@ -25,7 +25,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Larp Version & Build Commit
+      label: Lucvia version and build commit
       description: Found in `Larp\BUILD.txt` or the first lines of `play.log`.
       placeholder: "e.g. v1.1.8 (FULL zip) / main 33974a0"
     validations:
