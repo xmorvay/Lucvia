@@ -1,0 +1,104 @@
+Lucvia
+======
+
+Lucvia is an x86-64 Windows compatibility layer for supported Xbox Series
+executables. It builds on LARP's loader, Direct3D 12 backend and shader
+translator. It does not include game files or vendor runtimes.
+
+Quick Start
+-----------
+
+* Download a Windows build: https://github.com/xmorvay/Lucvia/releases
+* Install the required runtimes: see docs/releases.md
+* Build from source: run build.bat from the repository root
+* Report a bug: https://github.com/xmorvay/Lucvia/issues
+
+Essential Documentation
+-----------------------
+
+* Installation and updates: docs/releases.md
+* Runtime options: docs/environment-variables.md
+* Keyboard, mouse and controller setup: docs/controls-and-input.md
+* Build toolchain: rust-toolchain.toml
+* Contribution rules: CONTRIBUTING.md and AGENTS.md
+* License: GPL-3.0-or-later. See LICENSE.
+
+
+Who Are You?
+============
+
+* Player: Install a release and configure input.
+* New Contributor: Build Lucvia and run its tests.
+* Graphics Developer: Work on translation, replacement shaders or pipelines.
+* Maintainer: Import upstream changes and prepare a release.
+
+
+For Specific Users
+==================
+
+Player
+------
+
+Start with docs/releases.md. Keep the executable and its compiled shaders
+from the same release. Only point the launcher at your own supported game
+directory.
+
+* Input switching: set LARP_CONTROLS=auto. Newly loaded prompts follow the
+  active input. Reopen a screen if it already loaded its prompt icons.
+* Quit: open F10 > Display > Menu > Quit game and confirm twice. In the
+  classic menu, the option is on the Picture tab.
+* Discord activity: see the desktop client options in docs/releases.md.
+
+New Contributor
+---------------
+
+Install the Microsoft C++ build tools and a Windows SDK with DXC. Use
+rustup to pick up the pinned toolchain, then run build.bat. The executable
+is written to target/release/lucvia.exe.
+
+* Command-line entry point: apps/larp/src/main.rs
+* Title startup and runtime configuration: apps/larp/src/run.rs
+* Input prompts: crates/larp-game/src/prompts/
+* Run the tests: cargo test --locked --workspace
+
+Graphics Developer
+------------------
+
+Start with the replacement shader documentation before changing a shader
+or its binding declarations. Test the supported GPU paths separately.
+
+* Shader translation: crates/larp-shader/
+* Replacement shader sources and bindings: shaders/replace/README.md
+* D3D12 pipeline creation and caching: crates/larp-gpu/src/pipeline/
+* Translated shader cache keys: crates/larp-gpu/src/shader_cache.rs
+
+Maintainer
+----------
+
+Keep upstream fixes separate from changes specific to Lucvia. Record the
+upstream commit when importing a patch and preserve AMD and Wine gates.
+
+* Review and release rules: AGENTS.md and CONTRIBUTING.md
+* Package layout and checksums: docs/releases.md
+* Original upstream: https://github.com/larpcity/larp
+
+
+Communication and Support
+=========================
+
+* Bugs and feature requests: https://github.com/xmorvay/Lucvia/issues
+* Troubleshooting: docs/troubleshooting-and-crashes.md
+* Diagnostic archive: lucvia.exe zip-logs
+
+Include the Lucvia build, GPU model and driver, Windows version, console
+profile and a description of the issue. Check logs before attaching them
+and do not include game files.
+
+
+Acknowledgements
+================
+
+Thanks to larpcity/larp and xcl-dev/xcl.
+
+* https://github.com/larpcity/larp
+* https://github.com/xcl-dev/xcl
