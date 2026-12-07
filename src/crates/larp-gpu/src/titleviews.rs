@@ -62,28 +62,43 @@ pub(crate) fn aliases_of_block(block: usize) -> Vec<usize> {
         .unwrap_or_default()
 }
 
-pub(crate) fn aliases_of_range(at: usize, len: usize, fewer_than: usize, mut each: impl FnMut(usize)) {
-    if len == 0 {
-        return;
-    }
+/// For each block of `[at, at + len)` (block starts, from the one `at`
+/// lies in): the other addresses that show its bytes, as
+/// [`aliases_of_block`] gives them, where they are fewer than `fewer_than`
+/// (else none). One look at the views for the whole range: a view's blocks
+/// follow one another, so the view a block lies in is looked up again only
+/// past the end of the last one.
+pub(crate) fn aliases_of_range(
+    at: usize,
+    len: usize,
+    fewer_than: usize,
+    mut each: impl FnMut(usize),
+) {
     let v = views();
     let first = at / ALIAS_BLOCK;
     let end = at.saturating_add(len).div_ceil(ALIAS_BLOCK);
-    let first_block = first * ALIAS_BLOCK;
-    let start = v.views.range(..=first_block).next_back().map_or(first_block, |(&base, _)| base);
-    let mut next = v.views.range(start..).peekable();
-    let mut view = None;
+    // The view the last block lay in: its base and (bytes, section, offset).
+    let mut view: Option<(usize, (usize, usize, u64))> = None;
     for block in (first..end).map(|b| b * ALIAS_BLOCK) {
-        while let Some((&base, &entry)) = next.next_if(|(base, _)| **base <= block) {
-            view = Some((base, entry));
+        if !view.is_some_and(|(base, w)| base <= block && base + w.0 > block) {
+            view = v
+                .views
+                .range(..=block)
+                .next_back()
+                .filter(|(b, w)| **b + w.0 > block)
+                .map(|(&b, &w)| (b, w));
         }
-        let Some((base, (bytes, section, offset))) = view else { continue };
-        if block - base >= bytes {
+        let Some((base, (_, section, offset))) = view else {
             continue;
-        }
-        let Some(set) = v.by_bytes.get(&(section, offset + (block - base) as u64)) else { continue };
+        };
+        let Some(set) = v.by_bytes.get(&(section, offset + (block - base) as u64)) else {
+            continue;
+        };
         if set.len() - usize::from(set.contains(&block)) < fewer_than {
-            set.iter().copied().filter(|&a| a != block).for_each(&mut each);
+            set.iter()
+                .copied()
+                .filter(|&a| a != block)
+                .for_each(&mut each);
         }
     }
 }
@@ -150,38 +165,115 @@ pub(crate) fn shown(at: usize, len: usize) -> bool {
 mod tests {
     use super::*;
 
+    /// Maps `[at, at + len)` as a view of `section` from `offset`, as
+    /// [`title_memory_view`] does, without telling the write guards.
+    fn map(at: usize, len: usize, section: usize, offset: u64) {
+        let mut v = views();
+        if let Some(old) = v.views.insert(at, (len, section, offset)) {
+            v.index(at, old, false);
+        }
+        v.index(at, (len, section, offset), true);
+    }
+
+    /// What [`aliases_of_range`] gives, as the blocks' own answers would.
+    fn by_block(at: usize, len: usize, fewer_than: usize) -> Vec<usize> {
+        (at / ALIAS_BLOCK..(at + len).div_ceil(ALIAS_BLOCK))
+            .flat_map(|b| {
+                let aliases = aliases_of_block(b * ALIAS_BLOCK);
+                if aliases.len() < fewer_than {
+                    aliases
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect()
+    }
+
+    fn by_range(at: usize, len: usize, fewer_than: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        aliases_of_range(at, len, fewer_than, |a| out.push(a));
+        out
+    }
+
     #[test]
-    fn ranged_aliases_match_individual_blocks() {
+    fn a_range_gives_what_its_blocks_give() {
+        let (section, base) = (0x5ec7_1001, 0x7400_0000_0000);
         let b = ALIAS_BLOCK;
-        let base = 0x7400_0000_0000;
-        let section = 0x5ec7_1001;
-        {
-            let mut v = views();
-            for (at, len, offset) in [(0, 6, 0), (8, 4, 2), (16, 1, 2), (3, 1, 5)] {
-                let at = base + at * b;
-                let entry = (len * b, section, (offset * b) as u64);
-                v.views.insert(at, entry);
-                v.index(at, entry, true);
+        // Two views of 8 blocks, the second an alias of the first's last 4
+        // and 4 blocks of their own; a third view at an unaligned address;
+        // and a hole between the views.
+        map(base, 8 * b, section, 0);
+        map(base + 16 * b, 8 * b, section, 4 * b as u64);
+        map(base + 30 * b + 0x1000, 2 * b, section, 0);
+        // A block shown at 5 other addresses: listed under 6, not under 5.
+        for i in 0..5 {
+            map(base + (40 + i) * b, b, section, 2 * b as u64);
+        }
+        for (at, len) in [
+            (base, 8 * b),
+            (base + 16 * b, 8 * b),
+            (base + 4 * b + 0x10, 20 * b),
+            (base, 46 * b),
+            (base + 29 * b, 3 * b),
+        ] {
+            for fewer_than in [5, 6, 64] {
+                assert_eq!(
+                    by_range(at, len, fewer_than),
+                    by_block(at, len, fewer_than),
+                    "at {at:#x} len {len:#x} under {fewer_than}"
+                );
             }
         }
-        let by_range = |at, len, limit| {
-            let mut out = Vec::new();
-            aliases_of_range(at, len, limit, |a| out.push(a));
-            out
-        };
-        assert_eq!(by_range(base + 2 * b, b, 3), [base + 8 * b, base + 16 * b]);
-        assert!(by_range(base + 2 * b, b, 2).is_empty());
-        assert!(by_range(base + 2 * b + 1, 0, 64).is_empty());
-        for (at, len) in [(base - b, 20 * b), (base + b + 7, 3 * b), (base + 8 * b, 4 * b)] {
-            for limit in [0, 1, 2, 3, 64] {
-                let expected: Vec<_> = (at / b..(at + len).div_ceil(b))
-                    .map(|block| aliases_of_block(block * b))
-                    .filter(|aliases| aliases.len() < limit)
-                    .flatten()
-                    .collect();
-                assert_eq!(by_range(at, len, limit), expected);
-            }
+        // The second view's first 4 blocks show the first view's last 4.
+        assert_eq!(
+            by_range(base + 16 * b, 4 * b, 64),
+            (4..8).map(|i| base + i * b).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_range_no_view_holds_has_no_aliases() {
+        assert!(by_range(0x7500_0000_0000, 8 * ALIAS_BLOCK, 64).is_empty());
+    }
+
+    /// Not a check: how long the views of a frame reset take to look up, by
+    /// block and by range (`cargo test --release -p larp-gpu -- --ignored
+    /// --nocapture titleviews`). The shape measured in game: about 28,000
+    /// views, most of 5 to 33 or more blocks, most blocks shown at a few
+    /// other addresses.
+    #[test]
+    #[ignore]
+    fn time_a_frame_reset_of_views() {
+        let (section, base) = (0x5ec7_1002, 0x7600_0000_0000);
+        let b = ALIAS_BLOCK;
+        let (views_n, blocks, shown_at) = (28_000usize, 24usize, 4usize);
+        let mut ranges = Vec::new();
+        for i in 0..views_n {
+            let at = base + i * (blocks + 1) * b;
+            // Every `shown_at` views show the same bytes.
+            map(
+                at,
+                blocks * b,
+                section,
+                ((i / shown_at) * blocks * b) as u64,
+            );
+            ranges.push(at);
         }
-        views_gone(base, 17 * b);
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        for &at in &ranges {
+            n += by_block(at, blocks * b, 64).len();
+        }
+        let old = t.elapsed();
+        let t = std::time::Instant::now();
+        let mut m = 0;
+        for &at in &ranges {
+            aliases_of_range(at, blocks * b, 64, |_| m += 1);
+        }
+        let new = t.elapsed();
+        assert_eq!(n, m);
+        println!(
+            "{views_n} views of {blocks} blocks, each shown at {shown_at} addresses: by block {old:?}, by range {new:?} ({n} aliases)"
+        );
     }
 }
