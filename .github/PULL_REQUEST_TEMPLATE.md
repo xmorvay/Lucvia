@@ -18,7 +18,7 @@
 
 ## Before / After Evidence (Required for `perf`, `shader`, or `gpu` PRs)
 <!-- Unmeasured perf claims or speculative shader/RT rewrites will be held until evidence is attached -->
-- **Measured impact:** *(e.g., `larp translate --jobs 8` wall time before vs after, DXIL byte delta, FPS / frame-time p99, or VRAM/RAM delta)*
+- **Measured impact:** *(e.g., `lucvia translate --jobs 8` wall time before vs after, DXIL byte delta, FPS / frame-time p99, or VRAM/RAM delta)*
 - **Shader / GPU spec check:** *(for `larp-shader/` or `larp-gpu/`: confirm wave32 NVIDIA + wave64 AMD impact, D3D12 Debug Layer / Vulkan validation / DRED status)*
 
 ## Target Track & Risk Scope
