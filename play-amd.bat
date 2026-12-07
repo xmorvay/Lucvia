@@ -3,8 +3,8 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "root=%~dp0"
 set "bin=%root%target\release"
 if not exist "%bin%\lucvia.exe" (echo run build.bat first 1>&2 & exit /b 1)
-if not exist "%bin%\D3D12\D3D12Core.dll" (echo missing D3D12 runtime - see README.md 1>&2 & exit /b 1)
-for %%D in (loader upscaler) do if not exist "%bin%\fsr\amd_fidelityfx_%%D_dx12.dll" (echo missing FidelityFX runtime - see README.md 1>&2 & exit /b 1)
+if not exist "%bin%\D3D12\D3D12Core.dll" (echo missing D3D12 runtime - see docs\releases.md 1>&2 & exit /b 1)
+for %%D in (loader upscaler) do if not exist "%bin%\fsr\amd_fidelityfx_%%D_dx12.dll" (echo missing FidelityFX runtime - see docs\releases.md 1>&2 & exit /b 1)
 if "%~1"=="" (echo usage: play-amd.bat "game directory" 1>&2 & exit /b 1)
 if not exist "%~f1\game_scarlett_master.exe" (echo game executable not found 1>&2 & exit /b 1)
 for /f "tokens=1 delims==" %%V in ('set LARP_ 2^>nul') do set "%%V="

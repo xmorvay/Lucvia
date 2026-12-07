@@ -19,7 +19,7 @@ Installation
 
 Use `target/release/lucvia.exe run --help` to see the available profiles and
 launch options. The AMD preset is not a recommendation for NVIDIA systems.
-For Discord setup, see [Discord Rich Presence](../README.md#discord-rich-presence).
+For plain game activity, use **User Settings > Registered Games** in the Discord desktop app and add the running `lucvia.exe`. This does not send a Rich Presence card.
 
 Updating
 --------

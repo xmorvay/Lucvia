@@ -266,7 +266,7 @@ pub fn run(
     }));
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
-    let _presence = crate::presence::start(console);
+    crate::presence::start();
     let code = main
         .join()
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
