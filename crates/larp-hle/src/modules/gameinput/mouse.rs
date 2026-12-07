@@ -9,7 +9,7 @@
 //!   auto release on focus loss, `F10` menu open, or `Alt+Tab`
 //! - In gamepad-only mode, hide the OS cursor only over the client area while
 //!   the game window is foreground; keep title-bar and resize cursors visible
-//! - While captured, the OS cursor is centre-locked (`ClipCursor` 1×1) so relative
+//! - While captured, the OS cursor is centre-locked (`ClipCursor` 1Ã—1) so relative
 //!   Raw Input look does not stall at the window edges (#1063)
 //! - On the world map the mouse is let go and drives the map (`crate::mapmouse`:
 //!   click = waypoint, drag = pan, wheel = zoom); it is taken back when the map closes.
@@ -75,7 +75,7 @@ static SENS_BITS: AtomicU32 = AtomicU32::new(0);
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static WHEEL_INVERT: AtomicBool = AtomicBool::new(false);
 /// `lmb_melee` / `LARP_LMB_MELEE` (off by default): on foot and unarmed, the
-/// left mouse button also presses X (melee). Needs the weapon read
+/// left mouse button sends X (melee) instead of firing. Needs the weapon read
 /// (`crate::vehicle::is_unarmed`, build 1.0.2.1).
 static LMB_MELEE: AtomicBool = AtomicBool::new(false);
 /// `ads_sensitivity` / `LARP_ADS_SENS` (1.0 by default: no change): the look
@@ -514,6 +514,8 @@ struct Bindings {
     buttons: Vec<(u8, u32)>,
     /// Keys or side mouse buttons that press LS + RS simultaneously (Focus / Special).
     focus_vks: Vec<u8>,
+    focused_punch: u8,
+    focused_guard: u8,
     left_trigger_vk: u8,
     right_trigger_vk: u8,
     move_up: u8,
@@ -895,6 +897,8 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
     Bindings {
         buttons,
         focus_vks: key_for(&["focus"], 0x14),
+        focused_punch: single_key(&["focused_punch"], 0),
+        focused_guard: single_key(&["focused_guard"], 0),
         left_trigger_vk: single_key(&["lt", "aim_key"], b'Z'),
         right_trigger_vk: single_key(&["rt", "shoot_key"], b'X'),
         move_up: single_key(&["moveup", "move_up"], b'W'),
@@ -1948,15 +1952,26 @@ fn ads_multiplier() -> f32 {
 /// Whether the weapon-aware extras (`lmb_melee`, `ads_sensitivity`) want the
 /// equipped weapon read (`crate::vehicle::install`).
 pub fn weapon_read_wanted() -> bool {
-    let _ = load_config();
-    LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0
+    let cfg = load_config();
+    cfg.focused_punch != 0 || cfg.focused_guard != 0 || LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0
 }
 
-/// On foot and unarmed, LMB also presses X (melee) when `lmb_melee` is on.
-/// Unknown weapon state: nothing, so hip fire never reloads.
-fn apply_lmb_melee(on_foot: bool, wheel_open: bool, mb: u32, enabled: bool, unarmed: Option<bool>, buttons: &mut u32) {
-    if enabled && on_foot && !wheel_open && mb & MB_LEFT != 0 && unarmed == Some(true) {
+const MB_LEFT_PRESSED: u32 = 1 << 5;
+
+fn press_left(state: &AtomicU32) {
+    state.fetch_or(MB_LEFT | MB_LEFT_PRESSED, Ordering::Relaxed);
+}
+
+fn poll_mouse_buttons(state: &AtomicU32) -> u32 {
+    state.fetch_and(!MB_LEFT_PRESSED, Ordering::Relaxed)
+}
+
+fn route_lmb(enabled_in_play: bool, unarmed: Option<bool>, mb: u32, buttons: &mut u32) -> u32 {
+    if enabled_in_play && unarmed == Some(true) && mb & (MB_LEFT | MB_LEFT_PRESSED) != 0 {
         *buttons |= X;
+        mb & !(MB_LEFT | MB_LEFT_PRESSED)
+    } else {
+        mb & !MB_LEFT_PRESSED
     }
 }
 
@@ -2021,7 +2036,7 @@ pub fn register_raw_mouse(hwnd: windows_sys::Win32::Foundation::HWND) {
     }
 }
 
-/// Pins the OS cursor to a 1×1 clip at the client centre while captured.
+/// Pins the OS cursor to a 1Ã—1 clip at the client centre while captured.
 /// Full-client `ClipCursor` lets the pointer ride the edges and stalls relative
 /// Raw Input deltas; centre-lock matches Darner/FPS relative-mouse behaviour (#1063).
 #[cfg(windows)]
@@ -2223,7 +2238,7 @@ pub fn handle_window_message(
                 set_capture(hwnd, true);
                 return true;
             }
-            MOUSE_BUTTONS.fetch_or(MB_LEFT, Ordering::Relaxed);
+            press_left(&MOUSE_BUTTONS);
             false
         }
         wm::WM_LBUTTONUP => {
@@ -2480,10 +2495,16 @@ fn eval_buttons(
     cinematic: bool,
     direct_active: bool,
 ) -> u32 {
+    eval_context_buttons(cfg, keys, mb, driving, cinematic, direct_active, false)
+}
+
+fn eval_context_buttons(
+    cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool, cinematic: bool, direct_active: bool, focused_unarmed: bool,
+) -> u32 {
     // Horn / radio / headlights keys act only at the wheel; their on-foot action stays on foot.
     let in_vehicle = driving;
     // At the wheel Shift / Ctrl lean, and the configurable handbrake key (default
-    // Space) acts as Xbox A handbrake instead of its on-foot binding — yielding
+    // Space) acts as Xbox A handbrake instead of its on-foot binding â€” yielding
     // back to its on-foot binding (Xbox X) in Cinematic Camera so holding Space
     // enables/disables Auto Drive as prompted on screen.
     let lean_key = |vk: u8| matches!(vk, 0x10 | 0x11 | 0xA0..=0xA3);
@@ -2492,7 +2513,8 @@ fn eval_buttons(
         .buttons
         .iter()
         .filter(|&&(vk, _)| {
-            !(driving && lean_key(vk))
+            !(focused_unarmed && (vk == cfg.focused_punch || vk == cfg.focused_guard))
+                && !(driving && lean_key(vk))
                 && !(handbrake_active && vk == cfg.handbrake_vk)
                 // Horn / radio keys do that, not their on-foot action, at the wheel.
                 && !(in_vehicle
@@ -2502,6 +2524,10 @@ fn eval_buttons(
                 && bound_vk_held(keys, mb, vk)
         })
         .fold(0u32, |all, &(_, bit)| all | bit);
+    if focused_unarmed {
+        if cfg.focused_punch != 0 && key_held(keys, cfg.focused_punch) { buttons |= X; }
+        if cfg.focused_guard != 0 && key_held(keys, cfg.focused_guard) { buttons |= A; }
+    }
     if in_vehicle {
         if any_bound_vk_held(keys, mb, &cfg.horn_vks) {
             buttons |= LEFT_STICK;
@@ -2728,7 +2754,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let wheel_open = crate::mousehook::refresh_radial_wheel_cache();
 
     let mb = if captured {
-        MOUSE_BUTTONS.load(Ordering::Relaxed)
+        poll_mouse_buttons(&MOUSE_BUTTONS)
     } else {
         0
     };
@@ -2765,11 +2791,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
         crate::mousehook::clear_motion();
     }
 
+    let weapon_extras = cfg.focused_punch != 0 || cfg.focused_guard != 0 || LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0;
+    let on_foot = weapon_extras && crate::vehicle::seat() == crate::vehicle::Seat::None;
+    let unarmed = if on_foot { crate::vehicle::is_unarmed() } else { None };
+    let play_input = captured && !wheel_open && !map_open && !mouse_on_pad && !crate::settings::menu_open();
+    let focused_unarmed = play_input && mb & MB_RIGHT != 0 && unarmed == Some(true);
     let cinematic = driving && crate::vehicle::is_cinematic_camera_active();
     let mut buttons = if flying {
         eval_flight_buttons(&cfg, keys, mb, direct_active)
     } else {
-        eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
+        eval_context_buttons(&cfg, keys, mb, driving, cinematic, direct_active, focused_unarmed)
     };
 
     let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
@@ -2783,7 +2814,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     // mouse buttons; the hard LMB/RMB claims only stand while that trigger
     // is not itself bound to a mouse button, so rebinding a trigger frees
     // the mouse button it used to own.
-    let bound_trigger = |vk: u8, hard_bit: u32| -> f32 {
+    let rt_mouse = route_lmb(play_input && LMB_MELEE.load(Ordering::Relaxed), unarmed, mb, &mut buttons);
+    let bound_trigger = |vk: u8, hard_bit: u32, mb: u32| -> f32 {
         if bound_vk_held(keys, mb, vk) {
             1.0
         } else if !is_mouse_vk(vk) && mb & hard_bit != 0 {
@@ -2792,8 +2824,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
             0.0
         }
     };
-    let mut left_trigger = bound_trigger(cfg.left_trigger_vk, MB_RIGHT);
-    let mut right_trigger = bound_trigger(cfg.right_trigger_vk, MB_LEFT);
+    let mut left_trigger = bound_trigger(cfg.left_trigger_vk, MB_RIGHT, mb);
+    let mut right_trigger = bound_trigger(cfg.right_trigger_vk, MB_LEFT, rt_mouse);
     let mut left_y = on(cfg.move_up) - on(cfg.move_down);
     let mut left_x = on(cfg.move_right) - on(cfg.move_left);
     if driving {
@@ -2842,12 +2874,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
         right_trigger = 1.0;
     }
 
-    // Weapon-aware extras (off unless asked): unarmed LMB melee, and the
-    // aiming sensitivity. The weapon is read only when one of them is on.
-    let weapon_extras = LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0;
-    let on_foot = weapon_extras && crate::vehicle::seat() == crate::vehicle::Seat::None;
-    let unarmed = if weapon_extras && on_foot { crate::vehicle::is_unarmed() } else { None };
-    apply_lmb_melee(on_foot, wheel_open, mb, LMB_MELEE.load(Ordering::Relaxed), unarmed, &mut buttons);
     ARMED_AIMING.store(
         on_foot && !wheel_open && unarmed == Some(false) && left_trigger > 0.5,
         Ordering::Relaxed,
@@ -3065,7 +3091,10 @@ mod tests {
         let bindings = build_bindings(&entries);
         assert_eq!(bindings.right_stick_mouse_vk, 0x12);
         assert_eq!(bindings.right_drag_vks, vec![0x06]);
-        assert_eq!(entries.get("x").map(String::as_str), Some("R"));
+        assert_eq!(bindings.right_trigger_vk, 0x01);
+        assert_eq!(bindings.left_trigger_vk, 0x02);
+        assert!(!bindings.flight.claims(b'R'));
+        assert_eq!(eval_buttons(&bindings, &[ks(b'R')], 0, false, false, false), 0);
     }
 
     #[test]
@@ -3231,19 +3260,47 @@ mod tests {
 
 
     #[test]
-    fn lmb_melee_only_on_foot_unarmed_and_when_on() {
-        let run = |on_foot, wheel, mb, enabled, unarmed| {
-            let mut b = 0;
-            apply_lmb_melee(on_foot, wheel, mb, enabled, unarmed, &mut b);
-            b & X != 0
+    fn focused_melee_replaces_only_held_combat_keys() {
+        let cfg = build_bindings(&parse_ini_text(include_str!("../../../../../controls.ini")));
+        let press = |vk, focused| eval_context_buttons(&cfg, &[ks(vk)], 0, false, false, false, focused);
+        assert_eq!(press(b'F', true), X);
+        assert_eq!(press(b'R', true), A);
+        assert_eq!(press(b'F', false), Y);
+        assert_eq!(press(b'R', false), 0);
+    }
+
+    #[test]
+    fn lmb_melee_replaces_only_the_mouse_fire_input_in_unarmed_play() {
+        let held = MB_LEFT | MB_RIGHT;
+        let run = |enabled, unarmed, mb| {
+            let mut buttons = A;
+            let rt_mouse = route_lmb(enabled, unarmed, mb, &mut buttons);
+            (buttons, rt_mouse)
         };
-        assert!(run(true, false, MB_LEFT, true, Some(true)));
-        assert!(!run(true, false, MB_LEFT, false, Some(true)));
-        assert!(!run(true, false, MB_LEFT, true, Some(false)));
-        assert!(!run(true, false, MB_LEFT, true, None));
-        assert!(!run(false, false, MB_LEFT, true, Some(true)));
-        assert!(!run(true, true, MB_LEFT, true, Some(true)));
-        assert!(!run(true, false, MB_RIGHT, true, Some(true)));
+        assert_eq!(run(true, Some(true), held), (A | X, MB_RIGHT));
+        assert_eq!(run(true, Some(true), MB_RIGHT), (A, MB_RIGHT));
+        for (enabled, unarmed) in [(false, Some(true)), (true, Some(false)), (true, None)] {
+            assert_eq!(run(enabled, unarmed, held), (A, held));
+            assert_eq!(run(enabled, unarmed, MB_LEFT_PRESSED), (A, 0));
+        }
+    }
+
+    #[test]
+    fn unarmed_tap_between_polls_emits_one_melee_reading() {
+        let state = AtomicU32::new(0);
+        press_left(&state);
+        state.fetch_and(!MB_LEFT, Ordering::Relaxed);
+        let first = poll_mouse_buttons(&state);
+        let second = poll_mouse_buttons(&state);
+        assert!(first & MB_LEFT_PRESSED != 0);
+        assert_eq!(first & MB_LEFT, 0);
+        assert_eq!(second, 0);
+        let mut buttons = Y;
+        assert_eq!(route_lmb(true, Some(true), first, &mut buttons), 0);
+        assert_eq!(buttons, X | Y);
+        let mut buttons = Y;
+        assert_eq!(route_lmb(true, Some(true), second, &mut buttons), 0);
+        assert_eq!(buttons, Y);
     }
 
     #[test]
@@ -3264,6 +3321,8 @@ mod tests {
 
     fn default_bindings() -> Bindings {
         Bindings {
+            focused_punch: 0,
+            focused_guard: 0,
             buttons: vec![
                 (0x1B, MENU),
                 (b'V', VIEW),
@@ -3619,11 +3678,11 @@ mod tests {
         use larp_core::pad::PadControl as C;
         let path = std::env::var_os("LARP_CONTROLS_INI").unwrap();
         let b = build_bindings(&parse_ini_text(&std::fs::read_to_string(path).unwrap()));
-        assert_eq!(fly(&b, &[ks(b'W'), ks(0xA0), ks(b'R')], 0), (0, 0.0, 1.0, 1.0, -1.0));
+        assert_eq!(fly(&b, &[ks(b'W'), ks(0xA0), ks(b'D')], 0), (0, 0.0, 1.0, 1.0, -1.0));
         assert_eq!(fly(&b, &[ks(b'S'), ks(0xA3), ks(b'A')], 0), (0, 1.0, 0.0, -1.0, 1.0));
         assert_eq!(fly(&b, &[ks(b'D')], 0).3, 1.0);
         let bound = bound_keys_of(&b);
-        for (button, first) in [(C::X, b'R'), (C::Y, b'F'), (C::LeftStick, 0x10), (C::A, 0x0D)] {
+        for (button, first) in [(C::X, b'B'), (C::Y, b'F'), (C::LeftStick, 0x10), (C::A, 0x0D)] {
             assert_eq!(keys_of(&bound, button).first(), Some(&first));
         }
     }
