@@ -827,9 +827,31 @@ pub(crate) fn quads() -> HashSet<String> {
 
 /// The keys of the graphics pipelines draws of earlier runs asked for.
 pub(crate) fn drawn() -> HashSet<String> {
-    super::blobs::dir()
-        .and_then(|dir| std::fs::read(dir.join(DRAWN_FILE)).ok())
-        .map_or_else(HashSet::new, |bytes| drawn_index(&bytes).0)
+    super::blobs::dir().map_or_else(HashSet::new, |dir| drawn_in(dir))
+}
+
+const LEGACY_DRAW_FILE: &str = "draw-history-v1.txt";
+const LEGACY_DRAW_BYTES: usize = 2048 * 34;
+const LEGACY_DRAW_ADDITIONS: usize = 512;
+
+fn drawn_in(dir: &Path) -> HashSet<String> {
+    let mut drawn = std::fs::read(dir.join(DRAWN_FILE)).map_or_else(|_| HashSet::new(), |bytes| drawn_index(&bytes).0);
+    let Ok(file) = File::open(dir.join(LEGACY_DRAW_FILE)) else { return drawn };
+    let mut bytes = Vec::new();
+    if file.take((LEGACY_DRAW_BYTES + 1) as u64).read_to_end(&mut bytes).is_err() || bytes.len() > LEGACY_DRAW_BYTES {
+        return drawn;
+    }
+    let initial = drawn.len();
+    for line in bytes.split(|&b| b == b'\n') {
+        let key = line.strip_suffix(b"\r").unwrap_or(line);
+        if key.len() == 32 && key.iter().all(u8::is_ascii_hexdigit) && let Ok(key) = std::str::from_utf8(key) {
+            drawn.insert(key.to_ascii_lowercase());
+            if drawn.len() - initial == LEGACY_DRAW_ADDITIONS {
+                break;
+            }
+        }
+    }
+    drawn
 }
 
 /// make::key_of emits 32 hex digits. Only a short hex suffix is a torn key.

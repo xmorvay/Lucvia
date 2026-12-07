@@ -33,11 +33,40 @@ impl TestDir {
 
 impl Drop for TestDir {
     fn drop(&mut self) {
-        for file in [FILE, SHADERS_FILE, QUADS_FILE, DRAWN_FILE] {
+        for file in [FILE, SHADERS_FILE, QUADS_FILE, DRAWN_FILE, LEGACY_DRAW_FILE] {
             let _ = std::fs::remove_file(self.0.join(file));
         }
         let _ = std::fs::remove_dir(&self.0);
     }
+}
+
+#[test]
+fn legacy_draw_history_supplements_native_keys_without_rewriting_them() {
+    let dir = TestDir::new();
+    let native = format!("{:032x}\n", 0);
+    let path = dir.0.join(DRAWN_FILE);
+    std::fs::write(&path, &native).unwrap();
+    let mut legacy = format!("{native}bad\n{}\n", "z".repeat(32));
+    for i in 0..=LEGACY_DRAW_ADDITIONS + 1 {
+        legacy.push_str(&format!("{i:032X}\r\n{i:032x}\n"));
+    }
+    std::fs::write(dir.0.join(LEGACY_DRAW_FILE), legacy).unwrap();
+    let expected: HashSet<_> = (0..=LEGACY_DRAW_ADDITIONS).map(|i| format!("{i:032x}")).collect();
+    assert_eq!(drawn_in(&dir.0), expected);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), native);
+}
+
+#[test]
+fn absent_or_oversized_legacy_draw_history_leaves_native_selection_unchanged() {
+    let dir = TestDir::new();
+    let key = format!("{:032x}", 7);
+    std::fs::write(dir.0.join(DRAWN_FILE), &key).unwrap();
+    let expected = HashSet::from([key]);
+    assert_eq!(drawn_in(&dir.0), expected);
+    let mut oversized = format!("{:032x}\n", 8).into_bytes();
+    oversized.resize(LEGACY_DRAW_BYTES + 1, b'\n');
+    std::fs::write(dir.0.join(LEGACY_DRAW_FILE), oversized).unwrap();
+    assert_eq!(drawn_in(&dir.0), expected);
 }
 
 /// Two tests here make a `TestDir` and run on threads of their own: each
