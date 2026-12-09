@@ -53,8 +53,7 @@ jobs:
           fi
 
   mirror-release:
-    if: github.repository == 'larpcity/larp'
-    if: github.event_name == 'release'
+    if: github.repository == 'larpcity/larp' && github.event_name == 'release'
     needs: mirror-git
     name: Mirror GitHub Release assets to Codeberg
     runs-on: ubuntu-latest

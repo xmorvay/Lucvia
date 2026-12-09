@@ -12,8 +12,7 @@ permissions:
 
 jobs:
   pr-guardrails:
-    if: github.repository == 'larpcity/larp'
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.repository == 'larpcity/larp' && github.event.workflow_run.event == 'pull_request'
     name: Auto-label Cache Impact, Size & Risk
     runs-on: ubuntu-latest
     steps:
