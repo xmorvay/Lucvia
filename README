@@ -43,8 +43,8 @@ Start with docs/releases.md. Keep the executable and its compiled shaders
 from the same release. Only point the launcher at your own supported game
 directory.
 
-* Input switching: set LARP_CONTROLS=auto. Newly loaded prompts follow the
-  active input. Reopen a screen if it already loaded its prompt icons.
+* Input switching: set LARP_CONTROLS=auto and LARP_PROMPTS=auto so on-screen
+  prompts follow the last device used.
 * Quit: open F10 > Display > Menu > Quit game and confirm twice. In the
   classic menu, the option is on the Picture tab.
 * Discord activity: see the desktop client options in docs/releases.md.
