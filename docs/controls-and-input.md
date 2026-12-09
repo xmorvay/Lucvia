@@ -39,7 +39,7 @@ Stock `larp` only supported keyboard-as-gamepad buttons with no mouse input. Our
 | **Larp Performance Overlay** | **`F9`** | — |
 | **Borderless Window Toggle** | **`Alt + Enter`** | — |
 
-### Lucvia launch profile
+### Lucvia PC profile
 
 The bundled `controls.ini` keeps GTA V-style mouse combat on the Default controller scheme. Left click shoots when armed and punches when unarmed. Right click aims or locks on. R sends Xbox X for reload or melee, F and E send the game's shared interact/vehicle action, and Space jumps or blocks/dodges during melee.
 
@@ -48,9 +48,11 @@ M opens the map, T opens the phone, Caps Lock activates Focus, and Tab opens the
 At the wheel, W/S accelerate and brake, Space is the handbrake, and G/Q/H operate the horn, radio and headlights. In the pilot seat, W/S or Num+/Num- control throttle, A/D or Num7/Num9 steer the rudder, I/K or Num8/Num5 pitch, and J/L or Num4/Num6 roll. Space or Num0 fires and G operates the landing gear.
 
 ### Controls profiles
-`F10` → Controls starts with a **Controls profile** row. **Classic PC** is the default above and uses the game's **Default** controller scheme. **Modern PC** is the previous built-in layout. Picking a preset replaces the bindings and keeps the mouse options. Editing a binding saves the layout as **Custom**.
+`F10` → Controls starts with a **Controls profile** row. **Lucvia PC** is the bundled launch profile. **Classic PC** is the built-in layout shown in the first table. Both use the game's **Default** controller scheme. **Modern PC** is the previous built-in layout. Picking a preset replaces the bindings and keeps the mouse options. Editing a binding saves the layout as **Custom**.
 
-Use `profile = classic`, `profile = modern` or `profile = custom` in `controls.ini`. The old spelling `gta5` is accepted for Classic PC. Existing Classic PC preset files pick up the inventory and puzzle shortcuts automatically. Edited layouts retain their bindings. Some INI names predate the game's Default layout. For example, `sprint` sends Xbox A, `crouch` sends L3, and `reload` sends Xbox B. The table above lists what those buttons do in the game.
+Choose Lucvia PC from F10 → Controls → Key bindings to restore the bundled layout. Enter replaces a key and Shift+Enter adds an alternate on rows that support more than one key. The key caps refresh when the game reloads its icon movie.
+
+Use `profile = lucvia`, `profile = classic`, `profile = modern` or `profile = custom` in `controls.ini`. The old spelling `gta5` is accepted for Classic PC. Existing Classic PC preset files pick up the inventory and puzzle shortcuts automatically. Edited layouts retain their bindings. Some INI names predate the game's Default layout. For example, `sprint` sends Xbox A, `crouch` sends L3, and `reload` sends Xbox B. The table above lists what those buttons do in the game.
 
 ### Sharing `F10` settings (export / import)
 `F10` → Picture → **Export settings** writes every `F10` setting to `larp-settings-export.ini` beside `settings.ini` and shows it in Explorer; **Import settings** (same tab; `F10` → Display → Menu in the new look) reads such a file chosen in the Windows file dialog and applies it through the menu's own save. The file has `[larp-settings]` (`format`, `version = 1`), `[settings]` (the `settings.ini` options), `[menu]` (the menu's own options and start options) and `[controls]` (profile, mouse options, keyboard driving and, for a Custom profile, every binding). Unknown keys are ignored; invalid values are skipped, and the result line says how many were applied, skipped and ignored and whether some wait for the next start. Never exported or imported: folders and paths (`pipeline_cache_dir`, anything `*_dir` / path / DLL / device-like), and the memory budgets (`stream_budget`, `card_budget`), which depend on the machine. An option fixed by an environment variable or the command line is skipped.

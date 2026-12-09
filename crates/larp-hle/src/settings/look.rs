@@ -59,6 +59,7 @@ pub(super) enum Item {
     Restart,
     Quit,
     MouseKeyboard,
+    MouseBindings,
     /// Keyboard driving (takes effect after a restart).
     KeyboardDriving,
 }
@@ -89,7 +90,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     (
         "look.tab.controls",
         &[
-            ("look.section.mouse", &["*mouse_keyboard", "+sensitivity", "+invert_y", "+wheel_invert"]),
+            ("look.section.mouse", &["*mouse_keyboard", "*mouse_bindings", "+sensitivity", "+invert_y", "+wheel_invert"]),
             ("look.section.camera", &["first_person", "+vehicle_auto_center"]),
             ("look.section.vehicle", &["*keyboard_driving"]),
             ("look.section.pad", &["+controls", "+prompts", "+ds_triggers", "+ds_trigger_strength", "+ds_lightbar", "+ds_haptics", "+haptics_gain"]),
@@ -182,6 +183,9 @@ fn tabs(s: &State) -> Vec<Tab> {
                             }
                             if k == "*mouse_keyboard" {
                                 return Some(Item::MouseKeyboard);
+                            }
+                            if k == "*mouse_bindings" {
+                                return Some(Item::MouseBindings);
                             }
                             if k == "*restart" {
                                 return Some(Item::Restart);
@@ -299,7 +303,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
                 s.menu.note = Some(error);
             }
         }
-        Item::Quit | Item::Restart | Item::Export | Item::Import => {}
+        Item::Quit | Item::Restart | Item::Export | Item::Import | Item::MouseBindings => {}
     }
 }
 
@@ -381,6 +385,9 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 if act & CONFIRM != 0 {
                     s.menu.note = Some(super::share::start_import(s));
                 }
+            }
+            Some(Item::MouseBindings) => {
+                if act & CONFIRM != 0 { menu::open_bindings(s); }
             }
             Some(Item::MouseKeyboard) => {
                 if mouse::controls_mode() != mouse::ControlsMode::Pad {
@@ -611,6 +618,14 @@ fn view(s: &State) -> View {
                     dim: false,
                     pending: false,
                 },
+                Item::MouseBindings => Line::Row {
+                    label: "Key bindings".to_owned(),
+                    value: mouse::profile().label().to_owned(),
+                    values: Vec::new(),
+                    control: Control::Choice,
+                    dim: false,
+                    pending: false,
+                },
                 Item::MouseKeyboard => Line::Row {
                     label: t("look.mnk.label").to_owned(),
                     value: t(if mouse::live_enabled() { "menu.choice.on" } else { "menu.choice.off" }).to_owned(),
@@ -757,6 +772,11 @@ fn view(s: &State) -> View {
             t("look.share.import.about").to_owned(),
             Vec::new(),
             vec![t("look.share.effect").to_owned()],
+        ),
+        Some(Item::MouseBindings) => (
+            "Key bindings".to_owned(),
+            "Choose a PC profile or change keyboard and mouse shortcuts.".to_owned(),
+            Vec::new(), Vec::new(),
         ),
         Some(Item::MouseKeyboard) => (
             t("look.mnk.label").to_owned(), t("look.mnk.about").to_owned(), Vec::new(), Vec::new(),

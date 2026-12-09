@@ -108,6 +108,7 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
     out.push(entry(CONTROLS_SECTION, "wheel_invert", if mouse::wheel_invert() { "1" } else { "0" }));
     out.push(entry(CONTROLS_SECTION, "vehicle_auto_center", mouse::vehicle_auto_center_mode().ini_value()));
     out.push(entry(CONTROLS_SECTION, "keyboard_driving", if mouse::keyboard_driving_wanted() { "1" } else { "0" }));
+    out.push(entry(CONTROLS_SECTION, "lmb_melee", if mouse::left_click_melee() { "1" } else { "0" }));
     // A preset profile is its name; only a custom layout lists its keys.
     if profile == Profile::Custom {
         for m in mouse::CONTROLS {
@@ -305,6 +306,10 @@ pub(super) fn plan(lines: &[Line]) -> Plan {
                 },
                 "sensitivity" => match l.value.parse::<f32>().ok().filter(|v| (mouse::MIN_SENS..=mouse::MAX_SENS).contains(v)) {
                     Some(v) => plan.controls.sensitivity = Some(v),
+                    None => bad(&mut plan),
+                },
+                "lmb_melee" => match flag(&l.value) {
+                    Some(v) => plan.controls.left_click_melee = Some(v),
                     None => bad(&mut plan),
                 },
                 "keyboard_driving" => match flag(&l.value) {
