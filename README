@@ -2,14 +2,14 @@ Lucvia
 ======
 
 Lucvia is an x86-64 Windows compatibility layer for supported Xbox Series
-executables. It builds on LARP's loader, Direct3D 12 backend and shader
+executables. It builds on Larp's loader, Direct3D 12 backend and shader
 translator. It does not include game files or vendor runtimes.
 
 Quick Start
 -----------
 
 * Build the current version: cargo build --locked --release -p larp
-* Install the required runtimes and start the game: see docs/releases.md
+* Install the required runtimes and start the game: see docs/release.md
 * Previous Windows builds: https://github.com/xmorvay/Lucvia/releases
 * Report a bug: https://github.com/xmorvay/Lucvia/issues
 
