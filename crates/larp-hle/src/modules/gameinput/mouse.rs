@@ -3625,17 +3625,37 @@ mod tests {
     }
 
     #[test]
-    fn lucvia_profile_binds_analog_drag_without_reusing_reload() {
+    fn lucvia_profile_routes_pc_controls() {
         let mut text = include_str!("../../../../../controls.ini").to_owned();
         let mut entries = parse_ini_text(&text);
-        load_profile(&mut text, &mut entries);
-        let bindings = build_bindings(&entries);
-        assert_eq!(bindings.right_stick_mouse_vk, 0x12);
-        assert_eq!(bindings.right_drag_vks, vec![0x06]);
-        assert_eq!(bindings.right_trigger_vk, 0x01);
-        assert_eq!(bindings.left_trigger_vk, 0x02);
-        assert!(!bindings.flight.claims(b'R'));
-        assert_eq!(eval_buttons(&bindings, &[ks(b'R')], 0, false, false, false), 0);
+        assert_eq!(load_profile(&mut text, &mut entries), Profile::Custom);
+        assert_lucvia_pc_bindings(&entries);
+    }
+
+    fn assert_lucvia_pc_bindings(entries: &HashMap<String, String>) {
+        let cfg = build_bindings(entries);
+        assert_eq!(entries.get("lmb_melee").map(String::as_str), Some("1"));
+        assert_eq!(cfg.right_trigger_vk, 0x01);
+        assert_eq!(cfg.left_trigger_vk, 0x02);
+        assert_eq!(cfg.right_drag_vks, vec![0x12, 0x06]);
+        assert_eq!(cfg.left_drag_vks, vec![0x05]);
+        let press = |vk, focused| eval_context_buttons(&cfg, &[ks(vk)], 0, false, false, false, focused);
+        for focused in [false, true] {
+            assert_eq!(press(b'R', focused), X);
+            assert_eq!(press(b'F', focused), Y);
+            assert_eq!(press(b'E', focused), Y);
+            assert_eq!(press(0x20, focused), A);
+            assert_eq!(press(0x11, focused), B);
+        }
+        assert_eq!(press(b'M', false), VIEW);
+        assert_eq!(press(b'T', false), UP);
+        assert_eq!(press(0x14, false), LEFT_STICK | RIGHT_STICK);
+        assert!(!cfg.flight.claims(b'R'));
+        assert_eq!(fly(&cfg, &[ks(b'W'), ks(b'K'), ks(b'L')], 0), (0, 0.0, 1.0, 1.0, -1.0));
+        assert_eq!(fly(&cfg, &[ks(b'S'), ks(b'I'), ks(b'J')], 0), (0, 1.0, 0.0, -1.0, 1.0));
+        assert_eq!(fly(&cfg, &[ks(b'A')], 0), (X, 0.0, 0.0, 0.0, 0.0));
+        assert_eq!(fly(&cfg, &[ks(b'D')], 0), (B, 0.0, 0.0, 0.0, 0.0));
+        assert_eq!(fly(&cfg, &[ks(0x6B), ks(0x65), ks(0x66)], 0), (0, 0.0, 1.0, 1.0, -1.0));
     }
 
     #[test]
@@ -3839,7 +3859,7 @@ mod tests {
 
     #[test]
     fn focused_melee_replaces_only_held_combat_keys() {
-        let cfg = build_bindings(&parse_ini_text(include_str!("../../../../../controls.ini")));
+        let cfg = build_bindings(&parse_ini_text("focused_punch = F\nfocused_guard = R\nb = CTRL"));
         let press = |vk, focused| eval_context_buttons(&cfg, &[ks(vk)], 0, false, false, false, focused);
         assert_eq!(press(b'F', true), X);
         assert_eq!(press(b'R', true), A);
@@ -4252,17 +4272,9 @@ mod tests {
 
     #[test]
     #[ignore = "requires LARP_CONTROLS_INI pointing to the player profile"]
-    fn player_flight_keys_and_prompts() {
-        use larp_core::pad::PadControl as C;
+    fn installed_lucvia_profile_routes_pc_controls() {
         let path = std::env::var_os("LARP_CONTROLS_INI").unwrap();
-        let b = build_bindings(&parse_ini_text(&std::fs::read_to_string(path).unwrap()));
-        assert_eq!(fly(&b, &[ks(b'W'), ks(0xA0), ks(b'D')], 0), (0, 0.0, 1.0, 1.0, -1.0));
-        assert_eq!(fly(&b, &[ks(b'S'), ks(0xA3), ks(b'A')], 0), (0, 1.0, 0.0, -1.0, 1.0));
-        assert_eq!(fly(&b, &[ks(b'D')], 0).3, 1.0);
-        let bound = bound_keys_of(&b);
-        for (button, first) in [(C::X, b'B'), (C::Y, b'F'), (C::LeftStick, 0x10), (C::A, 0x0D)] {
-            assert_eq!(keys_of(&bound, button).first(), Some(&first));
-        }
+        assert_lucvia_pc_bindings(&parse_ini_text(&std::fs::read_to_string(path).unwrap()));
     }
 
     #[test]

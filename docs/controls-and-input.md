@@ -39,6 +39,14 @@ Stock `larp` only supported keyboard-as-gamepad buttons with no mouse input. Our
 | **Larp Performance Overlay** | **`F9`** | — |
 | **Borderless Window Toggle** | **`Alt + Enter`** | — |
 
+### Lucvia launch profile
+
+The bundled `controls.ini` keeps GTA V-style mouse combat on the Default controller scheme. Left click shoots when armed and punches when unarmed. Right click aims or locks on. R sends Xbox X for reload or melee, F and E send the game's shared interact/vehicle action, and Space jumps or blocks/dodges during melee.
+
+M opens the map, T opens the phone, Caps Lock activates Focus, and Tab opens the weapon wheel. Middle click while holding Tab switches inventory panels. Hold Alt or Mouse5 and move the mouse for right-stick puzzles, or Mouse4 for left-stick puzzles.
+
+At the wheel, W/S accelerate and brake, Space is the handbrake, and G/Q/H operate the horn, radio and headlights. In the pilot seat, W/S or Num+/Num- control throttle, A/D or Num7/Num9 steer the rudder, I/K or Num8/Num5 pitch, and J/L or Num4/Num6 roll. Space or Num0 fires and G operates the landing gear.
+
 ### Controls profiles
 `F10` → Controls starts with a **Controls profile** row. **Classic PC** is the default above and uses the game's **Default** controller scheme. **Modern PC** is the previous built-in layout. Picking a preset replaces the bindings and keeps the mouse options. Editing a binding saves the layout as **Custom**.
 
