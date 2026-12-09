@@ -181,6 +181,11 @@ pub fn missing(upscaler: u32, why: &str) {
     }
 }
 
+/// Why `upscaler` cannot answer in this run, where [`missing`] was told.
+pub(crate) fn why_missing(upscaler: u32) -> Option<&'static str> {
+    MISSING.get(upscaler.checked_sub(1)? as usize)?.get().map(String::as_str)
+}
+
 /// Asks for a render size of `scale` of the output size (to the title's
 /// grid: [`render_size`]); from any thread, taken at the title's frame
 /// reset.
@@ -311,13 +316,15 @@ pub fn answers() -> bool {
 }
 
 /// The render size on the path DLSS or FSR answers for an output of `width` x
-/// `height`: native uses the output size; smaller sizes follow the title's grid.
+/// `height`: native DLSS uses the output size; other modes round down to
+/// the nearest grid size when rounding up would exceed the output.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
-    scaled_render_size(width, height, f64::from(f32::from_bits(taken() as u32)))
+    let config = taken();
+    scaled_render_size(width, height, f64::from(f32::from_bits(config as u32)), upscaler_of(config))
 }
 
-fn scaled_render_size(width: i32, height: i32, scale: f64) -> (i32, i32) {
-    if scale == 1.0 && width > 0 && height > 0 {
+fn scaled_render_size(width: i32, height: i32, scale: f64, upscaler: u32) -> (i32, i32) {
+    if upscaler == DLSS && scale == 1.0 && width > 0 && height > 0 {
         return (width, height);
     }
     let side = |output: i32| {
@@ -1806,15 +1813,16 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
 
 #[cfg(test)]
 mod tests {
-    use super::{History, parse_negate_jitter, parse_preset};
-
     #[test]
-    fn native_keeps_output_dimensions_while_upscaling_uses_the_grid() {
-        use super::scaled_render_size;
-        assert_eq!(scaled_render_size(1920, 1080, 1.0), (1920, 1080));
-        assert_eq!(scaled_render_size(1920, 1080, 0.77), (1472, 832));
-        assert_eq!(scaled_render_size(1920, 1080, 0.667), (1280, 720));
+    fn native_dlss_keeps_output_dimensions_without_changing_the_upscale_grid() {
+        use super::{DLSS, FSR, scaled_render_size};
+        assert_eq!(scaled_render_size(1920, 1080, 1.0, DLSS), (1920, 1080));
+        assert_eq!(scaled_render_size(1920, 1080, 0.77, DLSS), (1472, 832));
+        assert_eq!(scaled_render_size(1920, 1080, 0.667, DLSS), (1280, 720));
+        assert_eq!(scaled_render_size(1920, 1080, 1.0, FSR), (1920, 1072));
     }
+
+    use super::{History, parse_negate_jitter, parse_preset};
 
     const NGX_SUCCESS: u32 = 1;
     const NGX_FAIL: u32 = 0xBAD0_0000;

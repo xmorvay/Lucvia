@@ -6,7 +6,7 @@
         "it-CH"
     ],
     "messages": {
-        "advisor.nv_heap_fix": "[advisor] Correggilo una volta da un PowerShell come amministratore: larp.exe nv-profile --mb 2048",
+        "advisor.nv_heap_fix": "[advisor] Correggilo una volta da un PowerShell come amministratore: {0}",
         "advisor.nv_heap_warn": "[advisor] La memoria shader di NVIDIA è al valore predefinito di 512 MiB (può causare crash 0x887A0005 Device Lost).",
         "advisor.ram_below_rated": "[advisor] La RAM del desktop funziona a {0} MT/s (nominali {1} MT/s: XMP/EXPO sembra disattivato nel BIOS).",
         "controls.about.keyboard_driving": "Quando è attivo, W/S controllano acceleratore e freno in auto, barche e moto. Richiede il riavvio del gioco.",
@@ -186,7 +186,7 @@
         "look.text.medium": "Media",
         "look.text.small": "Piccola",
         "look.text.xlarge": "Molto grande",
-        "look.title": "IMPOSTAZIONI Lucvia",
+        "look.title": "IMPOSTAZIONI LARPCITY",
         "menu.choice.1_level_down": "1 livello in meno",
         "menu.choice.2_levels_down": "2 livelli in meno",
         "menu.choice.auto": "auto",
@@ -493,16 +493,6 @@
         "status.taken_next_start": "Preso al prossimo avvio.",
         "status.texture_drop_inactive": "non attivo: la scelta della fascia del gioco non è quella del layer in questa versione",
         "status.upscaler_missing": "{0} non presente: {1}.",
-        "status.waits_frame_reset": "Attende il reset dei frame del gioco.",
-        "look.mnk.about": "Attiva o disattiva mouse e tastiera durante il gioco. I controller collegati continuano a funzionare.",
-        "look.mnk.label": "Mouse e tastiera",
-        "look.quit.about": "Conferma due volte per uscire. Salva la partita prima di uscire.",
-        "look.quit.again": "Premi di nuovo Conferma per uscire.",
-        "look.quit.label": "Esci dal gioco",
-        "look.quit.value": "Esci",
-        "setting.antilag2.about": "Sulle schede AMD, il driver avvia il tick di gioco di ogni frame il più tardi possibile per ridurre la latenza dei comandi. Si disattiva durante la generazione dei frame.",
-        "setting.antilag2.label": "AMD Anti-Lag 2",
-        "status.antilag2_frame_generation": "Disattivato durante la generazione dei frame.",
-        "status.antilag2_next_tick": "Applicato al driver al prossimo tick del gioco."
+        "status.waits_frame_reset": "Attende il reset dei frame del gioco."
     }
 }

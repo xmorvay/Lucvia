@@ -8,9 +8,9 @@ translator. It does not include game files or vendor runtimes.
 Quick Start
 -----------
 
-* Download a Windows build: https://github.com/xmorvay/Lucvia/releases
-* Install the required runtimes: see docs/releases.md
-* Build from source: run build.bat from the repository root
+* Build the current version: cargo build --locked --release -p larp
+* Install the required runtimes and start the game: see docs/releases.md
+* Previous Windows builds: https://github.com/xmorvay/Lucvia/releases
 * Report a bug: https://github.com/xmorvay/Lucvia/issues
 
 Essential Documentation
@@ -53,7 +53,7 @@ New Contributor
 ---------------
 
 Install the Microsoft C++ build tools and a Windows SDK with DXC. Use
-rustup to pick up the pinned toolchain, then run build.bat. The executable
+rustup to pick up the pinned toolchain, then run `cargo build --locked --release -p larp`. The executable
 is written to target/release/lucvia.exe.
 
 * Command-line entry point: apps/larp/src/main.rs

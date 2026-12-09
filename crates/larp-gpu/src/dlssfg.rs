@@ -204,6 +204,28 @@ const NO_UPSCALER: &str =
 
 const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport records): no camera";
 
+/// Why `generator` has no answer of [`prepare`]'s: the layer does not answer
+/// the title's upscaler. Where that is because the generator's own runtime
+/// is not there (no `fsr\` or `dlss\` folder, as with an UPDATE package
+/// extracted alone), that is what is said: it is what the user can mend.
+fn not_prepared(generator: Generator) -> String {
+    let upscaler = match generator {
+        Generator::Dlss => Some(crate::dlss::DLSS),
+        Generator::Fsr => Some(crate::dlss::FSR),
+        Generator::Ditto => Some(crate::dlss::DITTO),
+        Generator::Mvfg => None,
+    };
+    no_upscaler(upscaler.and_then(crate::dlss::why_missing))
+}
+
+/// [`not_prepared`]'s words, by why the generator's runtime is not there.
+fn no_upscaler(runtime: Option<&str>) -> String {
+    match runtime {
+        Some(why) => format!("its runtime is not there ({why}), so the layer does not answer the title's upscaler"),
+        None => NO_UPSCALER.to_owned(),
+    }
+}
+
 /// `generator` can generate in this run.
 fn can(generator: Generator) -> bool {
     GAVE_UP[generator.index()].get().is_none() && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
@@ -215,7 +237,7 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
     if let Some(why) = GAVE_UP[generator.index()].get() {
         return Err(format!("given up for the rest of the run: {why}"));
     }
-    let raw = OFFERED[generator.index()].get().cloned().unwrap_or_else(|| Err(NO_UPSCALER.to_owned()))?;
+    let raw = OFFERED[generator.index()].get().cloned().unwrap_or_else(|| Err(not_prepared(generator)))?;
     Ok(match generator {
         Generator::Dlss => crate::mfg::effective_max_generated(raw).clamp(1, MOST_GENERATED),
         _ => raw,
@@ -569,7 +591,7 @@ fn dlssg_version() -> String {
 
 #[cfg(test)]
 mod dlssg_version_tests {
-    use super::{count_note, dlssg_version, dlssg_version_said, file_version, models_place};
+    use super::{NO_UPSCALER, count_note, dlssg_version, dlssg_version_said, file_version, models_place, no_upscaler};
 
     /// A `VS_FIXEDFILEINFO` up to its file version.
     fn fixed(structure: u32, version: [u16; 4]) -> Vec<u8> {
@@ -583,6 +605,15 @@ mod dlssg_version_tests {
         .into_iter()
         .flat_map(u32::to_le_bytes)
         .collect()
+    }
+
+    /// #4191: with no `fsr\` folder the menu said only that the layer does
+    /// not answer the title's upscaler, not that the runtime is missing.
+    #[test]
+    fn a_generator_not_prepared_says_why_its_runtime_is_not_there() {
+        let said = no_upscaler(Some("no fsr/amd_fidelityfx_loader_dx12.dll"));
+        assert!(said.starts_with("its runtime is not there (no fsr/amd_fidelityfx_loader_dx12.dll)"), "{said}");
+        assert_eq!(no_upscaler(None), NO_UPSCALER);
     }
 
     #[test]
@@ -1030,6 +1061,12 @@ impl View {
     /// one and at right angles, and its projection the one the dispatch
     /// names.
     fn of(camera: &Camera, inputs: &Inputs) -> Option<View> {
+        View::of_dispatch(camera, inputs.planes, inputs.fov, inputs.depth_inverted)
+    }
+
+    /// [`View::of`], from what it reads of the dispatch: its two planes, its
+    /// field of view in radians and whether its depth is inverted.
+    fn of_dispatch(camera: &Camera, planes: [f32; 2], dispatch_fov: f32, depth_inverted: bool) -> Option<View> {
         let m = camera.matrix;
         let axis = |i: usize| [f64::from(m[i][0]), f64::from(m[i][1]), f64::from(m[i][2])];
         let (right, up, back, at) = (axis(0), axis(1), axis(2), axis(3));
@@ -1052,9 +1089,9 @@ impl View {
             return None;
         }
         // The dispatch's planes and field of view come from this record.
-        let (least, most) = (f64::from(inputs.planes[0].min(inputs.planes[1])), f64::from(inputs.planes[0].max(inputs.planes[1])));
+        let (least, most) = (f64::from(planes[0].min(planes[1])), f64::from(planes[0].max(planes[1])));
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-3 * a.abs().max(b.abs());
-        if !(close(near, least) && close(far, most) && close(fov, f64::from(inputs.fov))) {
+        if !(close(near, least) && close(far, most) && close(fov, f64::from(dispatch_fov))) {
             return None;
         }
         let to_world = [
@@ -1073,7 +1110,7 @@ impl View {
         // The camera looks down its negative third axis; depth runs from 0
         // at the near plane to 1 at the far one, or the other way round.
         let (sx, sy) = (1.0 / ((fov / 2.0).tan() * aspect), 1.0 / (fov / 2.0).tan());
-        let (a, b) = if inputs.depth_inverted {
+        let (a, b) = if depth_inverted {
             (near / (far - near), near * far / (far - near))
         } else {
             (far / (near - far), near * far / (near - far))
@@ -1260,11 +1297,6 @@ struct Presenting {
     /// ready long before its time, would otherwise follow it by that much
     /// less than a step (short and long steps in turn).
     anchor: Option<(u64, Instant)>,
-    /// Every picture [`Self::show`] presents, from the title's present (the first generated
-    /// one, and the title's own when generation fails) and from [`pacer`] (the rest).
-    meter: ShownMeter,
-    /// The player's car's marks for FSR frame generation ([`crate::fgcar`]).
-    car: Option<crate::fgcar::mask::Mask>,
 }
 
 // SAFETY: host objects that are free-threaded (a swap chain, a fence, lists
@@ -1302,8 +1334,6 @@ impl Presenting {
             step: Duration::from_micros(33_333),
             failures: 0,
             anchor: None,
-            meter: ShownMeter::new(),
-            car: None,
         })
     }
 
@@ -1334,7 +1364,7 @@ impl Presenting {
     ) -> bool {
         // SAFETY: our fence.
         let finished = unsafe { self.fence.GetCompletedValue() };
-        release_finished(&mut self.retiring, finished);
+        self.retiring.retain(|(value, _)| *value > finished);
         // (Behind the fence's reading: the list taken below has landed.)
         self.land();
         let index = match self.lists.iter().position(|l| l.sent <= finished) {
@@ -1460,11 +1490,6 @@ impl Presenting {
         }
         if ran {
             self.present();
-            // The first generated picture is counted when the card has made it
-            // (`ShownMeter::anchored`), where the pacer waits for that.
-            if !(shown == Shown::Generated(0) && pace_from_made()) {
-                self.meter.shown(shown, 0, Instant::now());
-            }
         }
     }
 
@@ -1543,52 +1568,6 @@ impl Presenting {
         }
         Some(made)
     }
-}
-
-/// Lets go of what lists of ours named once our fence has passed them
-/// (`finished`: its completed value).
-pub(crate) fn release_finished(retiring: &mut Vec<(u64, Box<dyn std::any::Any + Send>)>, finished: u64) {
-    retiring.retain(|(value, _)| *value > finished);
-}
-
-/// Records the car's marks into `list` ([`crate::fgcar`]) and returns the
-/// distortion field. A mask of another render size moves to `old`, to be kept
-/// until the list has run.
-fn car_field<'a>(
-    car: &'a mut Option<crate::fgcar::mask::Mask>,
-    old: &mut Option<crate::fgcar::mask::Mask>,
-    table: &mut Option<crate::fgcar::mask::Table>,
-    list: &ID3D12GraphicsCommandList,
-    inputs: &Inputs,
-    reset: bool,
-    shadow: bool,
-) -> Option<&'a ID3D12Resource> {
-    static SAID: AtomicBool = AtomicBool::new(false);
-    let said = |why: &String| {
-        if !SAID.swap(true, Relaxed) {
-            tracing::warn!("FSR frame generation car fix: no car mask ({why})");
-        }
-    };
-    if car.as_ref().is_some_and(|c| c.size() != inputs.render) {
-        *old = car.take();
-    }
-    if car.is_none() {
-        *car = crate::fgcar::mask::Mask::new(inputs.render).inspect_err(said).ok();
-    }
-    let from = crate::fgcar::mask::Inputs {
-        depth: &inputs.copies.depth,
-        vectors: &inputs.copies.vectors,
-        render: inputs.render,
-        vectors_size: inputs.vectors_size,
-        vectors_scale: inputs.vectors_scale,
-        depth_inverted: inputs.depth_inverted,
-        reset,
-        shadow,
-        fov: inputs.fov,
-    };
-    let (field, held) = car.as_mut()?.record(list, &from).inspect_err(said).ok()?;
-    *table = Some(held);
-    Some(field)
 }
 
 /// Makes the feature `made` names (NGX's on `list`).
@@ -1706,9 +1685,30 @@ fn make_ngx(list: &ID3D12GraphicsCommandList, picture: (u32, u32, i32), render: 
             render = format_args!("{}x{}", render[0], render[1]),
             "DLSS frame generation: the feature could not be made; the title's frames are presented as they are"
         );
+        if refused_at_any_size(result) {
+            give_up(
+                Generator::Dlss,
+                format_args!("NGX would not make the feature ({})", result_text(result)),
+                || {
+                    to_try(
+                        Generator::Dlss,
+                        crate::dlss::model_folder().is_some(),
+                        dlssg_version,
+                    )
+                },
+            );
+        }
         return None;
     }
     Some(NgxFeature { handle: handle as usize, params: params as usize })
+}
+
+/// Whether NGX's `result` for making the frame generation feature says this
+/// system cannot run it at any size or format (`FeatureNotSupported`,
+/// `FeatureNotFound`): then it is given up for the run, where other refusals
+/// are kept for the pictures they were for, as other ones may be made.
+fn refused_at_any_size(result: u32) -> bool {
+    matches!(result, 0xBAD0_0001 | 0xBAD0_0004)
 }
 
 /// What one of NGX's evaluations is told, besides its index.
@@ -1896,8 +1896,27 @@ fn to_try(
 #[cfg(test)]
 mod give_up_tests {
     use super::{
-        FAILURES_TO_GIVE_UP, Generator, failures_in_a_row, give_up_line, gives_up, to_try,
+        FAILURES_TO_GIVE_UP, Generator, failures_in_a_row, give_up_line, gives_up,
+        refused_at_any_size, result_text, to_try,
     };
+
+    #[test]
+    fn dlss_is_given_up_only_where_ngx_refuses_the_feature_at_any_size() {
+        for (result, name) in [
+            (0xBAD0_0001, "FeatureNotSupported"),
+            (0xBAD0_0004, "FeatureNotFound"),
+        ] {
+            assert!(refused_at_any_size(result), "{name}");
+            assert!(
+                result_text(result).contains(&format!("({name}: ")),
+                "{name}"
+            );
+        }
+        // A success, and refusals of a picture's size, format or memory.
+        for result in [0x1, 0xBAD0_0000, 0xBAD0_0005, 0xBAD0_000D, 0xBAD0_000E] {
+            assert!(!refused_at_any_size(result), "{}", result_text(result));
+        }
+    }
 
     #[test]
     fn a_generator_is_given_up_at_the_eighth_failure_in_a_row() {
@@ -2194,9 +2213,6 @@ pub(crate) fn present(
     // The colour without the interface is only wanted where the interface is no
     // plane of the present ([`crate::hudless`]).
     let hudless = if over.is_empty() { hudless } else { None };
-    let mut car = p.car.take();
-    let mut car_old = None;
-    let mut car_table = None;
     let ran = p.run(host, CARD_KEPT, |list, zones| {
         if feature.is_none() {
             made = Some(make_feature(list, wanted).map(Arc::new));
@@ -2276,13 +2292,6 @@ pub(crate) fn present(
                                 (a.Width, a.Height, a.Format) == (b.Width, b.Height, b.Format)
                             }
                         });
-                        let distortion = if context.patched.disocclusion {
-                            // AMD's interpolation pass would misread the shadow's mark.
-                            let shadow = context.patched.interpolation && crate::fgcar::shadow_on();
-                            car_field(&mut car, &mut car_old, &mut car_table, list, &inputs, reset, shadow)
-                        } else {
-                            None
-                        };
                         let [right, up, forward, position] = view.axes();
                         let frame = crate::fsrfg::Frame {
                             swap_chain,
@@ -2304,7 +2313,6 @@ pub(crate) fn present(
                             right,
                             forward,
                             hudless: hudless.as_ref(),
-                            distortion,
                         };
                         failure = context.generate(list, &frame).err();
                         if let (None, Some(bare)) = (&failure, bare) {
@@ -2351,9 +2359,8 @@ pub(crate) fn present(
             list.ResourceBarrier(&[transition(&pictures.kept, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, PICTURE_REST)]);
         }
     });
-    p.car = car;
     // What the list names, until it has run.
-    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone(), hudless.clone(), car_old, car_table)));
+    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone(), hudless.clone())));
     match made {
         Some(Some(new)) => {
             if let Some(old) = p.feature.replace(new) {
@@ -2462,174 +2469,6 @@ fn anchor_wait_cap(interval: Duration, each: u32) -> Duration {
     slot.saturating_sub(margin)
 }
 
-/// What frame generation showed ([`Presenting::show`]), for a line every 5 s (release builds
-/// too): how even the pictures reach the screen with frame generation on, which the title's
-/// present times (the host's line) do not say. Kept in [`Presenting`], under the lock both
-/// showing paths already hold: no lock of its own.
-struct ShownMeter {
-    since: Instant,
-    last: Option<Instant>,
-    /// Microseconds from the picture shown before, ending on a generated picture / on the
-    /// title's own. Kept apart: short steps into one kind and long into the other are the
-    /// uneven pacing players see (#1479, #607), which one list of all steps hides.
-    into_generated: Vec<u32>,
-    into_kept: Vec<u32>,
-    skipped: u64,
-    /// Microseconds from the title's present until the card had made the first generated
-    /// picture ([`pacer`]'s anchor), and how many waits for it ended at the cap instead.
-    made_after: Vec<u32>,
-    capped: u32,
-}
-
-impl ShownMeter {
-    const EVERY: Duration = Duration::from_secs(5);
-
-    fn new() -> Self {
-        ShownMeter {
-            since: Instant::now(),
-            last: None,
-            into_generated: Vec::new(),
-            into_kept: Vec::new(),
-            skipped: 0,
-            made_after: Vec::new(),
-            capped: 0,
-        }
-    }
-
-    /// [`pacer`]'s wait for the first generated picture, from the title's present at `since`,
-    /// ended after `took`: made, or at the cap. That picture's Present call was made at the
-    /// title's present, but it can reach the screen only once made: it is counted as shown
-    /// then (at the cap, when the wait gave up), not at its call. Taken at its call instead,
-    /// it looks shown right after the title's picture before it, and the title's picture
-    /// long after it, however evenly the screen shows them.
-    fn anchored(&mut self, made: bool, since: Instant, took: Duration) {
-        if made {
-            self.made_after.push(took.as_micros().min(u128::from(u32::MAX)) as u32);
-        } else {
-            self.capped += 1;
-        }
-        self.shown(Shown::Generated(0), 0, since + took);
-    }
-
-    /// One picture shown at `now`, after `skipped` that were late and left out.
-    fn shown(&mut self, shown: Shown, skipped: u64, now: Instant) {
-        self.skipped += skipped;
-        if let Some(before) = self.last.replace(now) {
-            // A made time can fall before a late picture counted at its call: no panic, 0.
-            let us = now.saturating_duration_since(before).as_micros().min(u128::from(u32::MAX)) as u32;
-            match shown {
-                Shown::Generated(_) => self.into_generated.push(us),
-                Shown::Kept => self.into_kept.push(us),
-            }
-        }
-        if now.duration_since(self.since) >= Self::EVERY {
-            if let Some(line) = self.summary(now.duration_since(self.since)) {
-                tracing::info!("{line}");
-            }
-            self.since = now;
-            self.into_generated.clear();
-            self.into_kept.clear();
-            self.skipped = 0;
-            self.made_after.clear();
-            self.capped = 0;
-        }
-    }
-
-    /// The line for what was counted over `over`; none when nothing generated was shown.
-    fn summary(&mut self, over: Duration) -> Option<String> {
-        if self.into_generated.is_empty() {
-            return None;
-        }
-        let (g, k) = (self.into_generated.len(), self.into_kept.len());
-        let shown = (g + k) as f64 / over.as_secs_f64().max(1e-3);
-        let gen_median = percentile(&mut self.into_generated, 0.5);
-        let kept_median = percentile(&mut self.into_kept, 0.5);
-        let mut all: Vec<u32> = self.into_generated.iter().chain(&self.into_kept).copied().collect();
-        let (median, p95, p99, longest) =
-            (percentile(&mut all, 0.5), percentile(&mut all, 0.95), percentile(&mut all, 0.99), percentile(&mut all, 1.0));
-        let waits = self.made_after.len() as u32 + self.capped;
-        let made = if waits == 0 {
-            String::new()
-        } else {
-            format!(
-                "; the first generated picture made {:.1} ms after the title's present (median), {} of {waits} waits for it \
-                 ended at the cap",
-                percentile(&mut self.made_after, 0.5),
-                self.capped
-            )
-        };
-        Some(format!(
-            "frame generation shown: {shown:.1} pictures/s ({g} generated, {k} the title's, {} late and left out); \
-             between shown pictures median {median:.1} ms, 95th percentile {p95:.1}, 99th {p99:.1}, longest {longest:.1}; \
-             median into a generated one {gen_median:.1} ms, into the title's {kept_median:.1} ms{made}",
-            self.skipped
-        ))
-    }
-}
-
-/// The `share` (0..=1) percentile of `v` in ms, in O(n) (`select_nth_unstable`, no sort);
-/// reorders `v`. 0 for none.
-fn percentile(v: &mut [u32], share: f64) -> f64 {
-    if v.is_empty() {
-        return 0.0;
-    }
-    let at = ((v.len() - 1) as f64 * share.clamp(0.0, 1.0)).round() as usize;
-    f64::from(*v.select_nth_unstable(at).1) / 1e3
-}
-
-#[cfg(test)]
-#[test]
-fn shown_meter_tells_uneven_pacing_from_even() {
-    let t = Instant::now();
-    let ms = |n: u64| Duration::from_millis(n);
-    // Even 2x at 40 fps shown: 12.5 ms each way.
-    let mut even = ShownMeter::new();
-    even.since = t;
-    let mut at = t;
-    for i in 0..40 {
-        at += Duration::from_micros(12_500);
-        even.shown(if i % 2 == 0 { Shown::Generated(0) } else { Shown::Kept }, 0, at);
-    }
-    let line = even.summary(ms(500)).unwrap();
-    assert!(line.contains("median into a generated one 12.5 ms, into the title's 12.5 ms"), "{line}");
-    // The #1479 pattern: the generated picture 2 ms after the title's, then 23 ms to the next.
-    let mut uneven = ShownMeter::new();
-    uneven.since = t;
-    let mut at = t;
-    for _ in 0..20 {
-        at += ms(23);
-        uneven.shown(Shown::Kept, 0, at);
-        at += ms(2);
-        uneven.shown(Shown::Generated(0), 0, at);
-    }
-    let line = uneven.summary(ms(500)).unwrap();
-    assert!(line.contains("median into a generated one 2.0 ms, into the title's 23.0 ms"), "{line}");
-    // What this machine showed (FSR 2x, title frames 30 ms apart): the generated picture's
-    // Present call right at the title's present, 1 ms after the title's picture before it, but
-    // made 14 ms later. Counted when made, the steps are 15 and 15 ms, not 1 and 29.
-    let mut made = ShownMeter::new();
-    made.since = t;
-    let mut present = t;
-    for _ in 0..20 {
-        made.anchored(true, present, ms(14));
-        made.shown(Shown::Kept, 0, present + ms(29));
-        present += ms(30);
-    }
-    let line = made.summary(ms(600)).unwrap();
-    assert!(line.contains("median into a generated one 15.0 ms, into the title's 15.0 ms"), "{line}");
-    assert!(line.contains("made 14.0 ms after the title's present (median), 0 of 20 waits"), "{line}");
-    // Nothing generated: no line.
-    let mut off = ShownMeter::new();
-    off.shown(Shown::Kept, 0, t + ms(16));
-    off.shown(Shown::Kept, 0, t + ms(33));
-    assert!(off.summary(ms(33)).is_none());
-    // Percentiles without sorting.
-    let mut v = vec![5000, 1000, 3000, 2000, 4000];
-    assert_eq!(percentile(&mut v, 0.0), 1.0);
-    assert_eq!(percentile(&mut v, 0.5), 3.0);
-    assert_eq!(percentile(&mut v, 1.0), 5.0);
-}
-
 /// The thread that shows the pictures that wait, each at its time.
 fn pacer() {
     crate::host::frame_thread();
@@ -2656,7 +2495,6 @@ fn pacer() {
             let most = anchor_wait_cap(p.interval, each);
             if made || took >= most {
                 p.anchor = None;
-                p.meter.anchored(made, since, took);
                 let shift = took.min(most);
                 for (at, _) in p.waiting.iter_mut() {
                     *at += shift;
@@ -2682,7 +2520,6 @@ fn pacer() {
                     {
                         if skipped != 0 { DROPPED.fetch_add(skipped, Relaxed); }
                         let _zone = larp_tracy::zone!("frame generation: show a waiting picture");
-                        p.meter.skipped += skipped;
                         p.show(host, shown);
                     }
                     presenting
@@ -2761,6 +2598,9 @@ pub(crate) struct ForStreamline {
     pub render: [u32; 2],
     pub vectors_size: [u32; 2],
     projection: StreamlineProjection,
+    /// The title's camera of the frame and of the frame before it, when the
+    /// viewport record is the camera of the dispatch (#3838).
+    camera: Option<StreamlineCamera>,
     jitter: [f32; 2],
     vectors_scale: [f32; 2],
     reset: bool,
@@ -2768,6 +2608,104 @@ pub(crate) struct ForStreamline {
     vectors_jittered: bool,
     /// Held until a later present (the copies the tags name).
     pub keep: Box<dyn std::any::Any + Send>,
+}
+
+/// The title's camera of a frame given to Streamline, and of the frame given
+/// before it (`None`: none was, or that one had no camera).
+#[derive(Clone, Copy)]
+struct StreamlineCamera {
+    view: View,
+    earlier: Option<View>,
+}
+
+/// The camera of the last frame given to Streamline: `None` when the present
+/// before had no usable frame, `Some(None)` when its frame had no camera.
+static SL_EARLIER: Mutex<Option<Option<View>>> = Mutex::new(None);
+
+/// `LARP_SLFG_NO_CAMERA=1`: Streamline's frame generation is given identity
+/// clip-to-clip transforms and a camera at the origin, as from #590 to
+/// v1.3.0-rc.1, whatever the title's camera is.
+fn streamline_without_camera() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = larp_core::switch::on("LARP_SLFG_NO_CAMERA");
+        if on {
+            tracing::info!("Streamline: the title's camera is not given to frame generation (LARP_SLFG_NO_CAMERA)");
+        }
+        on
+    })
+}
+
+/// The camera to give Streamline for a frame whose view is `now`, after a
+/// frame whose camera was `previous` (see [`SL_EARLIER`]); and whether the
+/// history must start anew: the first frame, or a change between the title's
+/// camera and none.
+fn streamline_camera(previous: Option<Option<View>>, now: Option<View>) -> (Option<StreamlineCamera>, bool) {
+    let anew = previous.map(|earlier| earlier.is_some()) != Some(now.is_some());
+    (now.map(|view| StreamlineCamera { view, earlier: previous.flatten() }), anew)
+}
+
+/// The camera part of Streamline's constants: the projection and its
+/// inverse, the two clip-to-clip transforms, the camera in the world, and
+/// near, far, field of view and aspect.
+struct StreamlineCameraConstants {
+    to_clip: [[f32; 4]; 4],
+    from_clip: [[f32; 4]; 4],
+    clip_to_prev_clip: [[f32; 4]; 4],
+    prev_clip_to_clip: [[f32; 4]; 4],
+    /// Right, up, forward and position.
+    axes: [[f32; 3]; 4],
+    near: f32,
+    far: f32,
+    fov: f32,
+    aspect: f32,
+}
+
+const IDENTITY: [[f32; 4]; 4] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+
+impl StreamlineCameraConstants {
+    /// With the title's camera: its projection and place in the world, and
+    /// the transforms between its clip space and the earlier frame's, as
+    /// larp's own DLSS frame generation gives NGX (`evaluate`). The title's
+    /// vectors include the camera's motion; DLSS-G still reprojects depth
+    /// with these, and with identities here every moving camera made what
+    /// stands still on screen (a driven car) flicker (#3838). Without a
+    /// camera, or without an earlier one: the dispatch's projection and
+    /// identities.
+    fn of(camera: Option<&StreamlineCamera>, projection: &StreamlineProjection) -> Self {
+        let fallback = Self {
+            to_clip: projection.to_clip,
+            from_clip: projection.from_clip,
+            clip_to_prev_clip: IDENTITY,
+            prev_clip_to_clip: IDENTITY,
+            axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]],
+            near: projection.near,
+            far: projection.far,
+            fov: projection.fov,
+            aspect: projection.aspect,
+        };
+        let Some(camera) = camera else { return fallback };
+        let view = &camera.view;
+        let earlier = camera.earlier.as_ref().unwrap_or(view);
+        let with_camera = Self {
+            to_clip: single(&view.to_clip),
+            from_clip: single(&view.from_clip),
+            clip_to_prev_clip: single(&view.clip_to_clip_of(earlier)),
+            prev_clip_to_clip: single(&earlier.clip_to_clip_of(view)),
+            axes: view.axes(),
+            near: view.near,
+            far: view.far,
+            fov: view.fov,
+            aspect: view.aspect,
+        };
+        let finite = [with_camera.to_clip, with_camera.from_clip, with_camera.clip_to_prev_clip, with_camera.prev_clip_to_clip]
+            .iter()
+            .flatten()
+            .flatten()
+            .chain(with_camera.axes.iter().flatten())
+            .all(|v| v.is_finite());
+        if finite { with_camera } else { fallback }
+    }
 }
 
 struct StreamlineProjection {
@@ -2853,6 +2791,15 @@ fn streamline_projection_rejects_invalid_inputs() {
 /// The inputs of the frame last submitted, taken (each frame's once), for
 /// Streamline's frame generation. Consume the frame even with generation off.
 pub(crate) fn for_streamline(enabled: bool) -> Option<ForStreamline> {
+    let frame = streamline_frame(enabled);
+    if frame.is_none() {
+        // No frame given: the next one has no earlier camera.
+        *held(&SL_EARLIER) = None;
+    }
+    frame
+}
+
+fn streamline_frame(enabled: bool) -> Option<ForStreamline> {
     let inputs = held(&SUBMITTED).take()?;
     if !enabled {
         return None;
@@ -2869,6 +2816,8 @@ pub(crate) fn for_streamline(enabled: bool) -> Option<ForStreamline> {
         NO_CAMERA.fetch_add(1, Relaxed);
         return None;
     };
+    let view = if streamline_without_camera() { None } else { inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) };
+    let (camera, anew) = streamline_camera(held(&SL_EARLIER).replace(view), view);
     TITLE_FRAMES.fetch_add(1, Relaxed);
     Some(ForStreamline {
         depth: inputs.copies.depth.clone(),
@@ -2876,9 +2825,10 @@ pub(crate) fn for_streamline(enabled: bool) -> Option<ForStreamline> {
         render: inputs.render,
         vectors_size: inputs.vectors_size,
         projection,
+        camera,
         jitter: inputs.jitter,
         vectors_scale: inputs.vectors_scale,
-        reset: inputs.reset,
+        reset: inputs.reset || anew,
         depth_inverted: inputs.depth_inverted,
         vectors_jittered: inputs.vectors_jittered,
         keep: Box::new(inputs.copies.clone()),
@@ -2886,30 +2836,38 @@ pub(crate) fn for_streamline(enabled: bool) -> Option<ForStreamline> {
 }
 
 impl ForStreamline {
-    /// Leave camera motion to the title's vectors, as in Darner. Using the
-    /// title's clip-to-clip transforms here produced ghosting on object edges.
+    /// Whether the frame's constants are of the title's camera (else of the
+    /// dispatch's projection alone, with identity clip-to-clip transforms).
+    pub(crate) fn has_camera(&self) -> bool {
+        self.camera.is_some()
+    }
+
+    /// Streamline's common constants of the frame. The title's vectors
+    /// include the camera's motion (`camera_motion_included`); the camera
+    /// itself is the title's when there is one ([`StreamlineCameraConstants::of`]).
     pub(crate) fn constants(&self, reset_history: bool) -> crate::slfg::abi::Constants {
         use crate::slfg::abi;
         let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
-        let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let camera = StreamlineCameraConstants::of(self.camera.as_ref(), &self.projection);
+        let [right, up, forward, at] = camera.axes;
         abi::Constants {
             base: abi::BaseStructure::new(abi::CONSTANTS, 2),
-            camera_view_to_clip: self.projection.to_clip,
-            clip_to_camera_view: self.projection.from_clip,
-            clip_to_lens_clip: identity,
-            clip_to_prev_clip: identity,
-            prev_clip_to_clip: identity,
+            camera_view_to_clip: camera.to_clip,
+            clip_to_camera_view: camera.from_clip,
+            clip_to_lens_clip: IDENTITY,
+            clip_to_prev_clip: camera.clip_to_prev_clip,
+            prev_clip_to_clip: camera.prev_clip_to_clip,
             jitter_offset: self.jitter,
             mvec_scale: [0, 1].map(|i| scale(self.vectors_scale[i]) / self.vectors_size[i] as f32),
             camera_pinhole_offset: [0.0, 0.0],
-            camera_pos: [0.0, 0.0, 0.0],
-            camera_up: [0.0, 1.0, 0.0],
-            camera_right: [1.0, 0.0, 0.0],
-            camera_fwd: [0.0, 0.0, 1.0],
-            camera_near: self.projection.near,
-            camera_far: self.projection.far,
-            camera_fov: self.projection.fov,
-            camera_aspect_ratio: self.projection.aspect,
+            camera_pos: at,
+            camera_up: up,
+            camera_right: right,
+            camera_fwd: forward,
+            camera_near: camera.near,
+            camera_far: camera.far,
+            camera_fov: camera.fov,
+            camera_aspect_ratio: camera.aspect,
             motion_vectors_invalid_value: 0.0,
             depth_inverted: abi::boolean(self.depth_inverted),
             camera_motion_included: abi::TRUE,
@@ -2920,6 +2878,118 @@ impl ForStreamline {
             motion_vectors_jittered: abi::boolean(self.vectors_jittered),
             min_relative_linear_depth_object_separation: 40.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod streamline_camera_tests {
+    use super::{Camera, IDENTITY, StreamlineCameraConstants, StreamlineProjection, View, streamline_camera};
+
+    const NEAR: f32 = 0.2;
+    const FAR: f32 = 900.0;
+    const FOV_DEGREES: f32 = 60.0;
+
+    /// A camera at `at`, turned by `yaw` radians about its up axis; the
+    /// dispatch's depth inverted (its two planes swapped), as the title's.
+    fn view(at: [f32; 3], yaw: f32) -> View {
+        let (s, c) = yaw.sin_cos();
+        let camera = Camera {
+            matrix: [[c, 0.0, -s, 0.0], [0.0, 1.0, 0.0, 0.0], [s, 0.0, c, 0.0], [at[0], at[1], at[2], 1.0]],
+            near: NEAR,
+            far: FAR,
+            fov_degrees: FOV_DEGREES,
+            aspect: 16.0 / 9.0,
+        };
+        View::of_dispatch(&camera, [FAR, NEAR], FOV_DEGREES.to_radians(), true).expect("a camera")
+    }
+
+    fn projection() -> StreamlineProjection {
+        StreamlineProjection::new([FAR, NEAR], FOV_DEGREES.to_radians(), [1280, 720], true).unwrap()
+    }
+
+    /// A point of the world in a view's clip space, divided.
+    fn seen(view: &View, point: [f64; 3]) -> [f64; 3] {
+        let p = [point[0], point[1], point[2], 1.0];
+        let through = |m: &[[f64; 4]; 4], v: [f64; 4]| [0, 1, 2, 3].map(|j| (0..4).map(|k| v[k] * m[k][j]).sum::<f64>());
+        let clip = through(&view.to_clip, through(&view.from_world, p));
+        [clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]]
+    }
+
+    fn through(m: &[[f32; 4]; 4], v: [f64; 3]) -> [f64; 3] {
+        let p = [v[0], v[1], v[2], 1.0];
+        let out = [0, 1, 2, 3].map(|j| (0..4).map(|k| p[k] * f64::from(m[k][j])).sum::<f64>());
+        [out[0] / out[3], out[1] / out[3], out[2] / out[3]]
+    }
+
+    #[test]
+    fn a_moving_camera_gives_streamline_the_transform_between_its_two_frames() {
+        // #3838: a point at rest in the world, seen by a camera that moved
+        // and turned between two frames.
+        let (earlier, now) = (view([10.0, 2.0, 5.0], 0.10), view([10.6, 2.0, 4.1], 0.14));
+        let (camera, anew) = streamline_camera(Some(Some(earlier)), Some(now));
+        assert!(!anew);
+        let constants = StreamlineCameraConstants::of(camera.as_ref(), &projection());
+        assert_ne!(constants.clip_to_prev_clip, IDENTITY);
+        let point = [12.0, 3.0, -20.0];
+        let (was, is) = (seen(&earlier, point), seen(&now, point));
+        assert!(is[0].abs() < 1.0 && is[1].abs() < 1.0 && (0.0..1.0).contains(&is[2]), "the point is in view: {is:?}");
+        assert!((was[0] - is[0]).abs() > 0.01, "the point moved on screen");
+        for (got, want) in through(&constants.clip_to_prev_clip, is).into_iter().zip(was) {
+            assert!((got - want).abs() < 1e-3, "clip to earlier clip: {got} for {want}");
+        }
+        for (got, want) in through(&constants.prev_clip_to_clip, was).into_iter().zip(is) {
+            assert!((got - want).abs() < 1e-3, "earlier clip to clip: {got} for {want}");
+        }
+        // The camera in the world, looking down its negative third axis.
+        let [right, up, forward, at] = constants.axes;
+        assert_eq!(at, [10.6, 2.0, 4.1]);
+        assert_eq!(up, [0.0, 1.0, 0.0]);
+        assert!((right[0] - 0.14f32.cos()).abs() < 1e-6 && (forward[2] + 0.14f32.cos()).abs() < 1e-6);
+        assert_eq!(constants.to_clip[2][3], -1.0);
+        assert_eq!((constants.near, constants.far), (NEAR, FAR));
+    }
+
+    #[test]
+    fn a_camera_at_rest_gives_streamline_identities() {
+        let now = view([1.0, 2.0, 3.0], 0.5);
+        let (camera, anew) = streamline_camera(Some(Some(now)), Some(now));
+        assert!(!anew);
+        let constants = StreamlineCameraConstants::of(camera.as_ref(), &projection());
+        for (row, identity) in constants.clip_to_prev_clip.iter().zip(IDENTITY) {
+            for (got, want) in row.iter().zip(identity) {
+                assert!((got - want).abs() < 1e-4, "{:?}", constants.clip_to_prev_clip);
+            }
+        }
+    }
+
+    #[test]
+    fn streamline_history_starts_anew_when_the_camera_comes_or_goes() {
+        let now = view([0.0, 0.0, 0.0], 0.0);
+        // The first frame after none: no earlier camera, identities, anew.
+        let (camera, anew) = streamline_camera(None, Some(now));
+        assert!(anew && camera.is_some_and(|c| c.earlier.is_none()));
+        let constants = StreamlineCameraConstants::of(camera.as_ref(), &projection());
+        assert_eq!(constants.clip_to_prev_clip, IDENTITY);
+        assert_eq!(constants.prev_clip_to_clip, IDENTITY);
+        // The camera comes, and goes.
+        let (camera, anew) = streamline_camera(Some(None), Some(now));
+        assert!(anew && camera.is_some_and(|c| c.earlier.is_none()));
+        let (camera, anew) = streamline_camera(Some(Some(now)), None);
+        assert!(anew && camera.is_none());
+        // No camera on either frame: as before, nothing anew.
+        let (camera, anew) = streamline_camera(Some(None), None);
+        assert!(!anew && camera.is_none());
+    }
+
+    #[test]
+    fn streamline_without_a_camera_gets_the_dispatch_projection_and_identities() {
+        let projection = projection();
+        let constants = StreamlineCameraConstants::of(None, &projection);
+        assert_eq!(constants.clip_to_prev_clip, IDENTITY);
+        assert_eq!(constants.prev_clip_to_clip, IDENTITY);
+        assert_eq!(constants.to_clip, projection.to_clip);
+        assert_eq!(constants.from_clip, projection.from_clip);
+        assert_eq!(constants.axes, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]]);
     }
 }
 

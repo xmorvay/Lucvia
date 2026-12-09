@@ -54,11 +54,9 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         })
         .collect();
     // Drawn on a wide picture first, then cut to what it took: the same room at both ends.
-    let label_row = 18.0;
-    let h = ((label_row + 16.0 + size) * k).ceil() as u32;
+    let h = ((16.0 + 18.0) * k).ceil() as u32;
     let mut c = Canvas::new((1400.0 * k).ceil() as u32, h);
     c.k = k;
-    let label_width = super::signature(&mut c, pad * k, 4.0 * k);
     let mut x = pad;
     for (i, (t, weight, colour)) in parts.iter().enumerate() {
         x += gaps[i];
@@ -69,7 +67,7 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         } else {
             (size, 0.0)
         };
-        let mid = label_row + 8.0 + 9.0 - lift;
+        let mid = (8.0 + 9.0) - lift;
         x += c.text(
             x * k,
             (mid - drawn * 0.62) * k,
@@ -81,8 +79,7 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
             t,
         ) / k;
     }
-    let right = (x * k).max(pad * k + label_width);
-    let w = ((right + pad * k).ceil() as u32).min(c.w);
+    let w = (((x + pad) * k).ceil() as u32).min(c.w);
     let mut out = Canvas::new(w, h);
     out.k = k;
     for row in 0..h {

@@ -1,49 +1,54 @@
-Lucvia releases
-===============
+Lucvia setup
+============
 
-Download the Windows x64 ZIP from [Lucvia Releases](https://github.com/xmorvay/Lucvia/releases)
-and extract it into a new folder outside the source checkout. The archive contains `target/release/lucvia.exe`,
-compiled replacement shaders in `target/shader-replace/`, and the AMD launcher
-and configuration files. It does not include any game files or vendor runtimes.
+Build on Windows with the Microsoft C++ build tools and a Windows SDK with DXC:
 
-Installation
-------------
+```powershell
+cargo build --locked --release -p larp
+```
 
-1. From the [DirectX 12 Agility SDK 1.620.2 package](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/1.620.2), copy `build/native/bin/x64/D3D12Core.dll` to `target/release/D3D12/`.
-2. For the AMD launcher, obtain the matching x64 `amd_fidelityfx_loader_dx12.dll` and `amd_fidelityfx_upscaler_dx12.dll` from the [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Place both in `target/release/fsr/`.
-3. In PowerShell, run the AMD Series S preset with your own supported game directory:
+Lucvia does not include game files, subtitle data, or vendor runtimes. For a
+portable install outside the source checkout, copy `target/release/lucvia.exe`
+to `bin/`, `target/shader-replace/` to `bin/shader-replace/`, and `controls.ini`
+to the install root. Keep the executable and compiled shaders from the same
+build. Put the matching x64 D3D12 Agility SDK runtime in `bin/D3D12/` if the
+installed Windows runtime does not provide the SDK version the executable requests.
 
-   ```powershell
-   .\play-amd.bat "D:\Games\GameFolder"
-   ```
+Run from the install root in PowerShell, using your own supported executable:
 
-Use `target/release/lucvia.exe run --help` to see the available profiles and
-launch options. The AMD preset is not a recommendation for NVIDIA systems.
-For plain game activity, use **User Settings > Registered Games** in the Discord desktop app and add the running `lucvia.exe`. This does not send a Rich Presence card.
+```powershell
+.\bin\lucvia.exe run 'D:\Games\GameFolder\game_scarlett_master.exe' --execute --console series-s
+```
 
-Keyboard and mouse
-------------------
+Use `run --help` for command options. Keep the game's files, saves, caches, and
+logs outside the source checkout.
 
-The supplied `controls.ini` uses WASD on a Turkish Q keyboard. On foot, left
-click attacks and right click aims or focuses. When the player is confirmed
-unarmed, left click sends melee (X) instead of fire (RT), even without focus.
-When armed or when the weapon state is unknown, left click keeps its fire
-binding. Set `lmb_melee = 0` to keep that binding while unarmed too.
+Turkish controls and subtitles
+------------------------------
 
-While focused and unarmed, F punches (X) and R guards (A, the same button as
-Enter). Outside that context, F is the vehicle key and R sends no pad button.
-B still sends contextual X. Change `focused_punch` and `focused_guard` to
-rebind the focused actions. The game selects the animation.
+The supplied `controls.ini` uses Turkish Q bindings. See
+[controls and input](controls-and-input.md) for the key map. Set `LARP_LANGUAGE`
+to `tr` for available Turkish text. For the optional Turkish dialogue subtitles,
+set `LARP_NATIVE_SUBTITLES` to your local subtitle folder before launch. Lucvia
+loads the text on supported title builds; it does not include Turkish voice audio.
 
-Updating
---------
+Graphics and frame generation
+-----------------------------
 
-Keep the old folder until the new build starts. To retain saves and settings
-from the AMD launcher, copy `local/data/` to the new folder. You can also copy
-`local/cache/`; Lucvia rebuilds entries when the shader or pipeline cache key
-changes. Always use the compiled replacement shaders from the same ZIP as the
-executable.
+Use `F10` for graphics settings. For NVIDIA DLSS, place your compatible x64
+`nvngx_dlss.dll` in `bin/dlss/`. For DLSS Frame Generation, also provide
+`nvngx_dlssg.dll` there and use a supported GPU and driver. In `F10`, select
+DLSS as the frame generator and set frame generation to `2x`. A missing or
+unsupported runtime can leave the game presenting without generated frames.
+Generated frames do not increase the game's rendering rate.
 
-Verify the ZIP with `Get-FileHash -Algorithm SHA256` and compare the result
-with the checksum on the release page. The release tag identifies the source
-used to build the package.
+Other frame generation backends have their own runtime requirements. See
+[environment variables](environment-variables.md#display-hdr-upscaling--frame-generation).
+
+Updates
+-------
+
+Keep the old install until the new build starts. Reuse the same external data
+folder or back it up before switching. Do not overwrite `controls.ini` if you
+want to preserve your own bindings. For Discord Rich Presence, the existing
+`LUCVIA_DISCORD_APP_ID` setting is unchanged.

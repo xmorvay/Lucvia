@@ -12,6 +12,19 @@ Stock `larp` only supported keyboard-as-gamepad buttons with no mouse input. Our
 - **Capture mouse:** Wait for startup shader compilation to finish, then **left-click inside the game window** (when no controller is active, or anytime when `LARP_CONTROLS=mnk`).
 - **Release mouse:** Press **`F10`** (opens the settings overlay) or **`Alt+Tab`** out of the window.
 
+### Turkish Q layout (`controls.ini`)
+
+The root [`controls.ini`](../controls.ini) supplies a custom Turkish Q layout. The Classic PC table below applies when using the built-in preset instead.
+
+- `F` sends Xbox `Y` for vehicle entry or exit. In captured on-foot play, hold right click while confirmed unarmed to make `F` punch (`X`) instead. The `Y` key still sends vehicle entry or exit while aiming. `E` keeps its interaction binding.
+- `R` reloads (`X`) while armed on foot, guards (`A`) while unarmed and aiming, and does nothing otherwise. `B` is the regular Xbox `X` binding. Change `focused_punch`, `focused_guard` and `armed_reload` in the INI to rebind these actions.
+- Left click fires when armed. With `lmb_melee = 1`, it sends melee instead of firing when confirmed unarmed on foot, without having to aim. Short clicks still register in either case. If the weapon state is unknown, left click keeps its normal fire binding and `F` keeps its vehicle binding.
+- Hold `Q` in a driver, passenger or pilot seat for D-pad Left. The game decides whether this opens the radio or another vehicle menu. On foot, `Q` does nothing and middle click takes cover.
+- `V` toggles first person, like `F7`, and `M` opens the map. Hold `Alt` for mouse-to-right-stick control or `Mouse5` for right-stick puzzle drag.
+- In the pilot seat, `W` / `S` control throttle, `Shift` / `Ctrl` pitch, `A` / `D` roll, `Z` / `E` yaw, `Space` fires and `G` toggles the gear. The mouse still looks around.
+
+The contextual combat and vehicle controls need the supported 1.0.2.1 game build. Combat overrides are inactive with the map, radial wheel, settings overlay or mouse-stick controls open.
+
 ### Default PC Keyboard & Mouse Bindings
 
 | Action | Default Key / Mouse Button | Xbox Equivalent |
@@ -39,20 +52,10 @@ Stock `larp` only supported keyboard-as-gamepad buttons with no mouse input. Our
 | **Larp Performance Overlay** | **`F9`** | — |
 | **Borderless Window Toggle** | **`Alt + Enter`** | — |
 
-### Lucvia PC profile
-
-The bundled `controls.ini` keeps GTA V-style mouse combat on the Default controller scheme. Left click shoots when armed and punches when unarmed. Right click aims or locks on. R sends Xbox X for reload or melee, F and E send the game's shared interact/vehicle action, and Space jumps or blocks/dodges during melee.
-
-M opens the map, T opens the phone, Caps Lock activates Focus, and Tab opens the weapon wheel. Middle click while holding Tab switches inventory panels. Hold Alt or Mouse5 and move the mouse for right-stick puzzles, or Mouse4 for left-stick puzzles.
-
-At the wheel, W/S accelerate and brake, Space is the handbrake, and G/Q/H operate the horn, radio and headlights. In the pilot seat, W/S or Num+/Num- control throttle, A/D or Num7/Num9 steer the rudder, I/K or Num8/Num5 pitch, and J/L or Num4/Num6 roll. Space or Num0 fires and G operates the landing gear.
-
 ### Controls profiles
-`F10` → Controls starts with a **Controls profile** row. **Lucvia PC** is the bundled launch profile. **Classic PC** is the built-in layout shown in the first table. Both use the game's **Default** controller scheme. **Modern PC** is the previous built-in layout. Picking a preset replaces the bindings and keeps the mouse options. Editing a binding saves the layout as **Custom**.
+`F10` → Controls starts with a **Controls profile** row. **Classic PC** is the default above and uses the game's **Default** controller scheme. **Modern PC** is the previous built-in layout. Picking a preset replaces the bindings and keeps the mouse options. Editing a binding saves the layout as **Custom**.
 
-Choose Lucvia PC from F10 → Controls → Key bindings to restore the bundled layout. Enter replaces a key and Shift+Enter adds an alternate on rows that support more than one key. The key caps refresh when the game reloads its icon movie.
-
-Use `profile = lucvia`, `profile = classic`, `profile = modern` or `profile = custom` in `controls.ini`. The old spelling `gta5` is accepted for Classic PC. Existing Classic PC preset files pick up the inventory and puzzle shortcuts automatically. Edited layouts retain their bindings. Some INI names predate the game's Default layout. For example, `sprint` sends Xbox A, `crouch` sends L3, and `reload` sends Xbox B. The table above lists what those buttons do in the game.
+Use `profile = classic`, `profile = modern` or `profile = custom` in `controls.ini`. A file with an older or unknown profile name is recognised by its layout: the Classic PC layout loads as Classic PC, anything else as Custom. Existing Classic PC preset files pick up the inventory and puzzle shortcuts automatically. Edited layouts retain their bindings. Some INI names predate the game's Default layout. For example, `sprint` sends Xbox A, `crouch` sends L3, and `reload` sends Xbox B. The table above lists what those buttons do in the game.
 
 ### Sharing `F10` settings (export / import)
 `F10` → Picture → **Export settings** writes every `F10` setting to `larp-settings-export.ini` beside `settings.ini` and shows it in Explorer; **Import settings** (same tab; `F10` → Display → Menu in the new look) reads such a file chosen in the Windows file dialog and applies it through the menu's own save. The file has `[larp-settings]` (`format`, `version = 1`), `[settings]` (the `settings.ini` options), `[menu]` (the menu's own options and start options) and `[controls]` (profile, mouse options, keyboard driving and, for a Custom profile, every binding). Unknown keys are ignored; invalid values are skipped, and the result line says how many were applied, skipped and ignored and whether some wait for the next start. Never exported or imported: folders and paths (`pipeline_cache_dir`, anything `*_dir` / path / DLL / device-like), and the memory budgets (`stream_budget`, `card_budget`), which depend on the machine. An option fixed by an environment variable or the command line is skipped.
@@ -63,7 +66,7 @@ Use `profile = lucvia`, `profile = classic`, `profile = modern` or `profile = cu
 
 - **Horn / radio / headlights** (Classic PC binds `G`, `Q` and `H`). With keyboard driving enabled, these keys sound the horn, open the radio / vehicle menu, and toggle headlights.
 
-- **Pilot-seat flight keys** (Classic PC and Lucvia PC, configurable with the flight bindings in `controls.ini`). Hold `W` to accelerate or climb in a helicopter and `S` to brake or descend. `A` / `D` work the rudder. To take off in a plane, build speed with `W` and keep it held while pulling the nose up with `Num5` or `K`. `Num8` / `I` lower the nose. `Num4` / `J` and `Num6` / `L` roll left and right. `Num+` / `Num-` are alternate throttle keys and `Num7` / `Num9` are alternate rudder keys. `Space` / `Num0` fire and `G` toggles the landing gear. Turn NumLock on to use the numpad. Mouse buttons keep their trigger inputs unless a flight binding claims them. Set `flight_mouse = 1` (or `LARP_FLIGHT_MOUSE=1`) to control pitch and roll with the mouse in the pilot seat.
+- **Pilot-seat flight keys** (Classic PC, configurable with the flight bindings in `controls.ini`). Hold `W` to accelerate or climb in a helicopter and `S` to brake or descend. `A` / `D` work the rudder. To take off in a plane, build speed with `W` and keep it held while pulling the nose up with `Num5` or `K`. `Num8` / `I` lower the nose. `Num4` / `J` and `Num6` / `L` roll left and right. `Num+` / `Num-` are alternate throttle keys and `Num7` / `Num9` are alternate rudder keys. `Space` / `Num0` fire and `G` toggles the landing gear. Turn NumLock on to use the numpad. Mouse buttons keep their trigger inputs unless a flight binding claims them. Set `flight_mouse = 1` (or `LARP_FLIGHT_MOUSE=1`) to control pitch and roll with the mouse in the pilot seat.
 
 These need build 1.0.2.1 (checked at start) and change nothing when left off.
 
@@ -149,5 +152,6 @@ Enhanced `larp.exe` loads `.dll` and `.asi` mods natively at startup — no `xin
 
 1. Create a **`mods`** folder inside your `Larp\` folder (`Larp\mods\`).
 2. Drop your trainer `.dll` or `.asi` (e.g., `worldsmith.dll`) into `Larp\mods\`.
+   - **ViceHook plugins:** a mods folder with `ViceHook.dll` in it is a ViceHook plugin folder. ViceHook loads **every** `.asi` beside it itself (its plugins, such as ViceMenu or Kerosene), from a copy in `%TEMP%` so that Insert can reload them. ViceHook hooks `GetModuleFileName` so that each copy still reports its path in the mods folder, and a plugin finds the files beside its `.asi` there. If that hook cannot be enabled, ViceHook loads the plugins in place instead. So once ViceHook has loaded, larp leaves those `.asi` files to it instead of loading them a second time. If `ViceHook.dll` fails to load, larp loads them itself, as without ViceHook. To have a standalone `.asi` trainer loaded by larp alone, put it in another mods folder, such as `%LOCALAPPDATA%\larp\mods`.
 3. **Z-ROX Controller Hold (`LARP_TRAINER=1`):** When `LARP_TRAINER=1` is set, `larp.exe` maps the shared Z-ROX memory page (`0x5A52_4F58_0000`) so navigating the Z-ROX menu on a gamepad pauses D-Pad / A / B / LB / RB inputs in-game automatically.
 4. Set `$env:LARP_NO_MODS = '1'` if you want to temporarily boot with all mods disabled.

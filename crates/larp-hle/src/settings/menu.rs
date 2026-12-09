@@ -115,7 +115,6 @@ enum ControlRow {
     WheelInvert,
     VehicleAutoCenter,
     KeyboardDriving,
-    LeftClickMelee,
     Bind(usize),
     ResetDefaults,
 }
@@ -129,7 +128,6 @@ fn control_rows() -> Vec<ControlRow> {
         ControlRow::WheelInvert,
         ControlRow::VehicleAutoCenter,
         ControlRow::KeyboardDriving,
-        ControlRow::LeftClickMelee,
     ];
     for i in 0..mouse::CONTROLS.len() {
         rows.push(ControlRow::Bind(i));
@@ -143,7 +141,6 @@ struct Rebind {
     control_idx: usize,
     /// Wait for the Enter/A press that started rebinding to be released first.
     wait_release: bool,
-    add: bool,
 }
 
 #[derive(Default)]
@@ -181,7 +178,6 @@ pub(super) struct Menu {
     values: Option<std::collections::BTreeMap<String, String>>,
     /// Where the cursor is in the new look.
     pub(super) look: super::look::Place,
-    bindings_from_look: bool,
 }
 
 /// The menu's own file as it stands: read once, then as changed.
@@ -271,7 +267,7 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
     // The first page ends with the menu's style (the way to the new look) and
     // the export and import of the settings.
     if page == TAB_PICTURE {
-        list.extend([STYLE_ROW, EXPORT_ROW, IMPORT_ROW, QUIT_ROW]);
+        list.extend([STYLE_ROW, EXPORT_ROW, IMPORT_ROW]);
     }
     list
 }
@@ -281,11 +277,10 @@ const STYLE_ROW: usize = usize::MAX;
 /// The settings export and import, rows of the classic panel after the style.
 const EXPORT_ROW: usize = usize::MAX - 1;
 const IMPORT_ROW: usize = usize::MAX - 2;
-const QUIT_ROW: usize = usize::MAX - 3;
 
 /// Whether a row of a page is one of these and no option.
 fn special(o: usize) -> bool {
-    o >= QUIT_ROW
+    o >= IMPORT_ROW
 }
 
 /// Where `pick` stands in an option's picks: the default first.
@@ -402,10 +397,6 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     if s.menu.open
         && let Some(mut rb) = s.menu.rebind
     {
-        if held & TOGGLE != 0 && s.menu.held & TOGGLE == 0 {
-            close(s);
-            return true;
-        }
         if rb.wait_release {
             let _ = mouse::take_rebind_mouse_vk();
             if (held & CONFIRM) == 0 && raw_vks.is_empty() {
@@ -435,8 +426,6 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
             let meta = mouse::CONTROLS[rb.control_idx];
             if vk == 0x1B {
                 s.menu.note = Some("Rebind cancelled.".to_owned());
-            } else if matches!(vk, 0x74..=0x79) {
-                s.menu.note = Some("F5–F10 are reserved Lucvia shortcuts.".to_owned());
             } else if vk == 0x2E {
                 match mouse::clear_control(meta.key) {
                     Ok(path) => {
@@ -451,7 +440,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                     }
                 }
             } else {
-                match mouse::rebind_control(meta.key, vk, rb.add) {
+                match mouse::rebind_control(meta.key, vk) {
                     Ok((name, path)) => {
                         println!(
                             "controls       rebound {} -> {} (written to {})",
@@ -549,7 +538,6 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
 
 pub(super) fn close(s: &mut State) {
     s.menu.open = false;
-    s.menu.bindings_from_look = false;
     s.menu.look.choosing = None;
     super::set_menu_open(false);
     s.menu.edit = None;
@@ -579,27 +567,7 @@ fn keep_cursor_in_view(s: &mut State) {
     }
 }
 
-pub(super) fn confirm_quit(s: &mut State) {
-    let confirmation = larp_core::i18n::text("look.quit.again");
-    if s.menu.note.as_deref() == Some(confirmation) {
-        close(s);
-        crate::modules::lifecycle::end_title("Lucvia menu quit", Box::new(|| {}));
-    } else {
-        s.menu.note = Some(confirmation.to_owned());
-    }
-}
-
-pub(super) fn open_bindings(s: &mut State) {
-    s.menu.bindings_from_look = true;
-    s.menu.page = TAB_CONTROLS;
-    s.menu.edit = None;
-}
-
 fn act_on(s: &mut State, act: u32) {
-    if s.menu.bindings_from_look {
-        act_on_controls(s, act & !(PREV_PAGE | NEXT_PAGE));
-        return;
-    }
     if !classic(s) {
         super::look::act_on(s, act);
         return;
@@ -612,10 +580,6 @@ fn act_on(s: &mut State, act: u32) {
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let Some(&o) = list.get(at) else { return };
-    if o == QUIT_ROW && act & CONFIRM != 0 {
-        confirm_quit(s);
-        return;
-    }
     s.menu.note = None;
     if o == STYLE_ROW && act & CONFIRM != 0 {
         switch_style(s);
@@ -671,10 +635,8 @@ fn control_choice_count(row: ControlRow) -> usize {
         | ControlRow::InvertY
         | ControlRow::WheelInvert
         | ControlRow::KeyboardDriving
-        | ControlRow::LeftClickMelee
         | ControlRow::ResetDefaults => 2,
-        ControlRow::VehicleAutoCenter => 3,
-        ControlRow::Profile => mouse::Profile::ALL.len(),
+        ControlRow::VehicleAutoCenter | ControlRow::Profile => 3,
         ControlRow::Sensitivity => SENS_STEPS.len(),
         ControlRow::Bind(_) => 0,
     }
@@ -696,7 +658,6 @@ fn control_current_edit_idx(row: ControlRow) -> usize {
             mouse::AutoCenterMode::On => 2,
         },
         ControlRow::KeyboardDriving => usize::from(mouse::keyboard_driving_wanted()),
-        ControlRow::LeftClickMelee => usize::from(mouse::left_click_melee()),
         ControlRow::ResetDefaults => 0,
         ControlRow::Bind(_) => 0,
     }
@@ -709,8 +670,7 @@ fn control_edit_choice_text(row: ControlRow, idx: usize) -> String {
             .to_owned(),
         ControlRow::Enabled
         | ControlRow::InvertY
-        | ControlRow::WheelInvert
-        | ControlRow::LeftClickMelee => {
+        | ControlRow::WheelInvert => {
             if idx == 0 {
                 "off".to_owned()
             } else {
@@ -821,12 +781,10 @@ fn apply_control_edit(s: &mut State, row: ControlRow, idx: usize) {
                 )
             })
         }
-        ControlRow::LeftClickMelee => mouse::set_left_click_melee(idx != 0)
-            .map(|_| format!("Left-click melee {}", if idx == 0 { "off" } else { "on" })),
         ControlRow::ResetDefaults => match idx {
             1 => mouse::reset_defaults().map(|p| {
                 format!(
-                    "Reset all controls to Lucvia PC defaults ({}).",
+                    "Reset all controls to Classic PC defaults ({}).",
                     p.file_name().unwrap_or_default().to_string_lossy()
                 )
             }),
@@ -879,9 +837,9 @@ fn act_on_controls(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[TAB_CONTROLS] = (at + 1) % rows.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
-        if !s.menu.bindings_from_look { s.menu.page = (TAB_CONTROLS + PAGE_COUNT - 1) % PAGE_COUNT; }
+        s.menu.page = (TAB_CONTROLS + PAGE_COUNT - 1) % PAGE_COUNT;
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        if !s.menu.bindings_from_look { s.menu.page = (TAB_CONTROLS + 1) % PAGE_COUNT; }
+        s.menu.page = (TAB_CONTROLS + 1) % PAGE_COUNT;
     } else if act & CONFIRM != 0 {
         match cur {
             ControlRow::Enabled if mouse::controls_mode() == mouse::ControlsMode::Pad => {
@@ -894,10 +852,9 @@ fn act_on_controls(s: &mut State, act: u32) {
                 s.menu.rebind = Some(Rebind {
                     control_idx,
                     wait_release: true,
-                    add: s.menu.last_vks.iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1)),
                 });
                 s.menu.note = Some(
-                    "Press a key or Mouse1-5. Esc cancels, Del clears. Shift+Enter starts adding an alternate.".to_owned(),
+                    "Press any keyboard key or Mouse3/4/5 (Esc cancels, Del clears).".to_owned(),
                 );
             }
             _ => {
@@ -905,11 +862,7 @@ fn act_on_controls(s: &mut State, act: u32) {
             }
         }
     } else if act & BACK != 0 {
-        if s.menu.bindings_from_look {
-            s.menu.bindings_from_look = false;
-        } else {
-            close(s);
-        }
+        close(s);
         return;
     }
     keep_cursor_in_view(s);
@@ -1079,7 +1032,7 @@ fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'
             "Controls profile",
             mouse::profile().label().to_owned(),
             "preset",
-            "Lucvia PC restores the GTA-style bindings. Picking a preset replaces the bindings and keeps mouse sensitivity.",
+            "Classic PC is the default. Shift runs, Ctrl crouches, and middle click switches panels while Tab is held. Picking a preset replaces every binding.",
         ),
         ControlRow::Enabled => (
             "Mouse & keyboard",
@@ -1133,12 +1086,6 @@ fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'
             },
             larp_core::i18n::text("controls.about.keyboard_driving"),
         ),
-        ControlRow::LeftClickMelee => (
-            "Left-click melee",
-            on_off(mouse::left_click_melee()),
-            "now",
-            "On foot, Mouse1 punches when the game reports no weapon equipped. With a weapon it fires normally.",
-        ),
         ControlRow::Bind(i) => {
             let m = mouse::CONTROLS[i];
             (m.label, mouse::format_binding(m.key), "rebind", m.about)
@@ -1147,7 +1094,7 @@ fn control_row_info(item: ControlRow) -> (&'static str, String, &'static str, &'
             "Reset / Preset",
             "choose...".to_owned(),
             "action",
-            "Reset to the Lucvia PC layout and default mouse settings.",
+            "Reset to the Classic PC layout and default mouse settings.",
         ),
     }
 }
@@ -1221,9 +1168,12 @@ fn show_controls(s: &State) {
     }
 
     let effect_text = if s.menu.rebind.is_some() {
-        "Press a key or Mouse1-5. Esc cancels, Delete clears.".to_owned()
-    } else if matches!(list.get(at), Some(ControlRow::Bind(_))) {
-        "Applies immediately. Keycap prompts refresh when the game reloads them.".to_owned()
+        "Press any keyboard key or Mouse3/4/5 to bind. Esc cancels; Delete clears the binding.".to_owned()
+    } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
+        format!(
+            "Default: {}. Applies immediately and updates controls.ini (keycap prompts update on restart).",
+            mouse::CONTROLS[i].default_text
+        )
     } else {
         "Applies immediately and updates controls.ini. Hotkeys while captured: [ / ] adjust sensitivity."
             .to_owned()
@@ -1266,11 +1216,11 @@ fn show_controls(s: &State) {
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
     rows.push(rule());
     let hints = if s.menu.rebind.is_some() {
-        "Press key/Mouse1-5   Esc cancel   Delete clear"
+        "Press new key/Mouse3-5   Esc cancel   Delete clear"
     } else if s.menu.edit.is_some() {
         "Left/Right choose   A/Enter set   B/Esc cancel"
     } else {
-        "Up/Down move   Enter edit   Shift+Enter add alternate   Esc back"
+        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel {
@@ -1282,10 +1232,6 @@ fn show_controls(s: &State) {
 /// The menu as it stands, shown from the next present: the new look, or
 /// the classic panel if it is chosen or the new look cannot be painted.
 fn show(s: &State) {
-    if s.menu.bindings_from_look {
-        show_controls(s);
-        return;
-    }
     if !classic(s) && super::look::show(s) {
         return;
     }
@@ -1327,7 +1273,6 @@ fn show_classic(s: &State) {
             let (label, value, when) = match o {
                 STYLE_ROW => ("look.menu_style.label", "look.menu_style.classic", "menu.when.now"),
                 EXPORT_ROW => ("look.share.export.label", "look.share.export.value", "menu.when.now"),
-                QUIT_ROW => ("look.quit.label", "look.quit.value", "menu.when.now"),
                 _ => ("look.share.import.label", "look.share.import.value", "menu.when.now"),
             };
             rows.push(row(
@@ -1387,7 +1332,6 @@ fn show_classic(s: &State) {
         (Some(o), _) => wrap(setting_about(o.def), (COLUMNS - 2) as usize),
         (None, Some(STYLE_ROW)) => wrap(larp_core::i18n::text("look.menu_style.about"), (COLUMNS - 2) as usize),
         (None, Some(EXPORT_ROW)) => wrap(&larp_core::i18n::format("look.share.export.about", &[&share::FILE_NAME]), (COLUMNS - 2) as usize),
-        (None, Some(QUIT_ROW)) => wrap(larp_core::i18n::text("look.quit.about"), (COLUMNS - 2) as usize),
         (None, Some(_)) => wrap(larp_core::i18n::text("look.share.import.about"), (COLUMNS - 2) as usize),
         (None, None) => Vec::new(),
     };

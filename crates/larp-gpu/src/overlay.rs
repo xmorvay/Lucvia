@@ -150,51 +150,9 @@ enum Place {
     Middle = 0,
     Corner = 1,
     Top = 2,
-    Startup = 3,
 }
 
-const PLACES: [Place; 4] = [Place::Startup, Place::Middle, Place::Corner, Place::Top];
-static MENU_VIDEO_SEEN: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn menu_video_frame() {
-    MENU_VIDEO_SEEN.store(true, Ordering::Relaxed);
-}
-
-pub(crate) fn leave_startup_menu() {
-    take_away(Place::Startup);
-}
-
-fn startup_visible() -> bool {
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
-    static FIRST_PRESENT: OnceLock<Instant> = OnceLock::new();
-    crate::pipeline::holding_input() && !MENU_VIDEO_SEEN.load(Ordering::Relaxed)
-        && FIRST_PRESENT.get_or_init(Instant::now).elapsed() < Duration::from_secs(4)
-}
-
-#[cfg(not(has_startup_cover))]
-fn startup_picture(_: u32, _: u32) -> Option<Picture> {
-    None
-}
-
-#[cfg(has_startup_cover)]
-fn startup_picture(width: u32, height: u32) -> Option<Picture> {
-    const W: u32 = 1920;
-    const H: u32 = 1080;
-    const COVER: &[u8; (1920 * 1080 * 3) as usize] = include_bytes!("overlay/startup-cover.rgb");
-    let w = width.min(height.saturating_mul(16) / 9);
-    let h = w * 9 / 16;
-    if h == 0 { return None; }
-    let pixels = if (w, h) == (W, H) {
-        COVER.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect()
-    } else {
-        (0..h).flat_map(|y| (0..w).map(move |x| {
-            let i = (((y * H / h) * W + x * W / w) * 3) as usize;
-            [COVER[i], COVER[i + 1], COVER[i + 2]]
-        })).collect()
-    };
-    Some(Picture { width: w, height: h, pixels, rgba: None })
-}
+const PLACES: [Place; 3] = [Place::Middle, Place::Corner, Place::Top];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -213,10 +171,9 @@ pub type Painter = std::sync::Arc<dyn Fn(u32, u32) -> Option<(u32, u32, Vec<[u8;
 enum Content {
     Panel(Panel),
     Painted(Painter),
-    Startup,
 }
 
-static SLOTS: [Slot; PLACES.len()] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; PLACES.len()];
+static SLOTS: [Slot; 3] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 3];
 /// Whether any panel shows: the one thing the present reads while none does.
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// Held while a place's flag and [`SHOWN`] change together, so that one
@@ -280,14 +237,10 @@ pub(crate) fn hide_corner() {
 /// place of the one shown there.
 pub(crate) fn show_at_top(panel: Panel) {
     put(Place::Top, panel);
-    if crate::pipeline::holding_input() && !SLOTS[Place::Startup as usize].shown.load(Ordering::Acquire) {
-        put_content(Place::Startup, Content::Startup);
-    }
 }
 
 /// Shows no panel at the top from the next present on.
 pub(crate) fn hide_top() {
-    take_away(Place::Startup);
     take_away(Place::Top);
 }
 
@@ -670,7 +623,6 @@ fn picture(
         (*number, panel.clone())
     };
     match panel {
-        Content::Startup => Some((number, squeeze(startup_picture(output.0, output.1)?, squeeze_by.0, squeeze_by.1), 0)),
         Content::Panel(panel) => {
             let (picture, inset) = draw(&panel)?;
             Some((number, picture, inset))
@@ -993,7 +945,7 @@ mod copy {
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * 8.0).round() / 8.0).clamp(0.5, 4.0)
     }
 
-    static DRAWN: [Mutex<Option<Drawn>>; PLACES.len()] = [const { Mutex::new(None) }; PLACES.len()];
+    static DRAWN: [Mutex<Option<Drawn>>; 3] = [const { Mutex::new(None) }; 3];
 
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
         Some(match format {
@@ -1022,7 +974,6 @@ mod copy {
         let buffers: Vec<ID3D12Resource> = PLACES
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
-            .filter(|&&place| place != Place::Startup || (super::startup_visible() && !SLOTS[Place::Middle as usize].shown.load(std::sync::atomic::Ordering::Acquire)))
             .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
             .collect();
         (!buffers.is_empty()).then_some(buffers)
@@ -1050,7 +1001,7 @@ mod copy {
         let (fx, fy) = (sq.0 as f32 / 4096.0, sq.1 as f32 / 4096.0);
         let draw = |panel: &Panel| {
             let (picture, inset) = match place {
-                Place::Middle | Place::Startup => {
+                Place::Middle => {
                     let s = scale(panel, width, height);
                     (s > 0).then_some(())?;
                     (raster(panel, Look::menu(s)), 0)
@@ -1059,11 +1010,7 @@ mod copy {
                     let look = Look::corner(corner_scale(height));
                     let (w, h) = size(panel, &look);
                     (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
-                    let mut picture = raster(panel, look);
-                    if place == Place::Corner && panel.rows.first().is_some_and(|r| r.band == super::Band::Head) {
-                        super::painted::sign_head(&mut picture, look);
-                    }
-                    (picture, look.px(CORNER_INSET))
+                    (raster(panel, look), look.px(CORNER_INSET))
                 }
             };
             Some((squeeze(picture, fx, fy), inset))
@@ -1121,7 +1068,7 @@ mod copy {
             return None;
         }
         let (x, y) = match place {
-            Place::Middle | Place::Startup => ((width - f.Width) / 2, (height - f.Height) / 2),
+            Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), inset),
             Place::Top => ((width - f.Width) / 2, inset),
         };

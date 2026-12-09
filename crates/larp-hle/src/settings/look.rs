@@ -57,9 +57,6 @@ pub(super) enum Item {
     Import,
     /// Starts the game again (two presses).
     Restart,
-    Quit,
-    MouseKeyboard,
-    MouseBindings,
     /// Keyboard driving (takes effect after a restart).
     KeyboardDriving,
 }
@@ -84,13 +81,13 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
             ("look.section.image", &["gamma", "exposure"]),
             ("look.section.language", &["language"]),
             ("look.section.output", &["+stretch"]),
-            ("look.section.menu", &["*style", "*see", "*text", "*export", "*import", "*restart", "*quit"]),
+            ("look.section.menu", &["*style", "*see", "*text", "*export", "*import", "*restart"]),
         ],
     ),
     (
         "look.tab.controls",
         &[
-            ("look.section.mouse", &["*mouse_keyboard", "*mouse_bindings", "+sensitivity", "+invert_y", "+wheel_invert"]),
+            ("look.section.mouse", &["+sensitivity", "+invert_y", "+wheel_invert"]),
             ("look.section.camera", &["first_person", "+vehicle_auto_center"]),
             ("look.section.vehicle", &["*keyboard_driving"]),
             ("look.section.pad", &["+controls", "+prompts", "+ds_triggers", "+ds_trigger_strength", "+ds_lightbar", "+ds_haptics", "+haptics_gain"]),
@@ -123,7 +120,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         &[
             ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend"]),
             ("look.section.compat", &["+mfg_unlocker"]),
-            ("look.section.latency", &["reflex", "antilag2"]),
+            ("look.section.latency", &["reflex"]),
             ("look.section.blur", &["motion_blur", "motion_blur_limit", "motion_blur_scale"]),
         ],
     ),
@@ -177,15 +174,6 @@ fn tabs(s: &State) -> Vec<Tab> {
                             }
                             if k == "*heap" {
                                 return Some(Item::Heap);
-                            }
-                            if k == "*quit" {
-                                return Some(Item::Quit);
-                            }
-                            if k == "*mouse_keyboard" {
-                                return Some(Item::MouseKeyboard);
-                            }
-                            if k == "*mouse_bindings" {
-                                return Some(Item::MouseBindings);
                             }
                             if k == "*restart" {
                                 return Some(Item::Restart);
@@ -259,7 +247,6 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
         Item::Start(i) if !super::extra::fixed(i) => Some((super::extra::STARTS[i].values.len(), super::extra::current(s, i))),
         Item::See => Some((menu::SEES.len(), menu::SEES.iter().position(|&v| v == menu::see(s)).unwrap_or(0))),
         Item::Console if !menu::console_fixed() => Some((2, usize::from(menu::series_s(s)))),
-        Item::MouseKeyboard if mouse::controls_mode() != mouse::ControlsMode::Pad => Some((2, usize::from(mouse::live_enabled()))),
         Item::KeyboardDriving => Some((2, usize::from(mouse::keyboard_driving_wanted()))),
         _ => None,
     }
@@ -298,12 +285,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
             }
         }
         Item::KeyboardDriving => menu::set_keyboard_driving(s, to != 0),
-        Item::MouseKeyboard => {
-            if let Err(error) = mouse::set_live_enabled(to != 0) {
-                s.menu.note = Some(error);
-            }
-        }
-        Item::Quit | Item::Restart | Item::Export | Item::Import | Item::MouseBindings => {}
+        Item::Restart | Item::Export | Item::Import => {}
     }
 }
 
@@ -316,12 +298,6 @@ pub(super) fn act_on(s: &mut State, act: u32) {
     let tab = s.menu.look.tab;
     let list = rows(&tabs[tab]);
     let at = s.menu.look.row[tab].min(list.len().saturating_sub(1));
-    if matches!(list.get(at), Some(Item::Quit)) && act & CONFIRM != 0
-        && !s.menu.look.ask_reset && s.menu.look.choosing.is_none()
-    {
-        menu::confirm_quit(s);
-        return;
-    }
     let armed = s.menu.note.as_deref() == Some(t("look.restart.again"));
     s.menu.note = None;
     // Reset the tab? Yes or no, nothing else.
@@ -384,14 +360,6 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             Some(Item::Import) => {
                 if act & CONFIRM != 0 {
                     s.menu.note = Some(super::share::start_import(s));
-                }
-            }
-            Some(Item::MouseBindings) => {
-                if act & CONFIRM != 0 { menu::open_bindings(s); }
-            }
-            Some(Item::MouseKeyboard) => {
-                if mouse::controls_mode() != mouse::ControlsMode::Pad {
-                    set_to(s, Item::MouseKeyboard, usize::from(!mouse::live_enabled()));
                 }
             }
             Some(Item::Restart) => {
@@ -481,7 +449,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     menu::change(s, o, menu::pick(next));
                 }
             },
-            Some(Item::Quit) | None => {}
+            None => {}
         }
     } else if act & BACK != 0 {
         menu::close(s);
@@ -618,30 +586,6 @@ fn view(s: &State) -> View {
                     dim: false,
                     pending: false,
                 },
-                Item::MouseBindings => Line::Row {
-                    label: "Key bindings".to_owned(),
-                    value: mouse::profile().label().to_owned(),
-                    values: Vec::new(),
-                    control: Control::Choice,
-                    dim: false,
-                    pending: false,
-                },
-                Item::MouseKeyboard => Line::Row {
-                    label: t("look.mnk.label").to_owned(),
-                    value: t(if mouse::live_enabled() { "menu.choice.on" } else { "menu.choice.off" }).to_owned(),
-                    values: vec![t("menu.choice.off").to_owned(), t("menu.choice.on").to_owned()],
-                    control: Control::Choice,
-                    dim: mouse::controls_mode() == mouse::ControlsMode::Pad,
-                    pending: false,
-                },
-                Item::Quit => Line::Row {
-                    label: t("look.quit.label").to_owned(),
-                    value: t("look.quit.value").to_owned(),
-                    values: vec![t("look.quit.value").to_owned()],
-                    control: Control::Choice,
-                    dim: false,
-                    pending: false,
-                },
                 Item::Restart => Line::Row {
                     label: t("look.restart.label").to_owned(),
                     value: t("look.restart.value").to_owned(),
@@ -772,17 +716,6 @@ fn view(s: &State) -> View {
             t("look.share.import.about").to_owned(),
             Vec::new(),
             vec![t("look.share.effect").to_owned()],
-        ),
-        Some(Item::MouseBindings) => (
-            "Key bindings".to_owned(),
-            "Choose a PC profile or change keyboard and mouse shortcuts.".to_owned(),
-            Vec::new(), Vec::new(),
-        ),
-        Some(Item::MouseKeyboard) => (
-            t("look.mnk.label").to_owned(), t("look.mnk.about").to_owned(), Vec::new(), Vec::new(),
-        ),
-        Some(Item::Quit) => (
-            t("look.quit.label").to_owned(), t("look.quit.about").to_owned(), Vec::new(), Vec::new(),
         ),
         Some(Item::Restart) => (
             t("look.restart.label").to_owned(),
@@ -1842,7 +1775,7 @@ mod tests {
         };
         View {
             chinese: false,
-            title: "LUCVIA SETTINGS".into(),
+            title: "LARP SETTINGS".into(),
             tabs: (0..7).map(|i| format!("TAB NUMBER {i}")).collect(),
             tab: 5,
             lines: vec![Line::Heading("H".into()), row("one", Control::Choice), row("two", Control::Switch(true))],

@@ -140,27 +140,42 @@ pub fn run(
 
     // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
     // and PC Keyboard key-cap prompts:
+    //   LARP_PROMPTS=auto (default), chosen once at start:
+    //     LARP_CONTROLS=mnk                      -> keyboard key caps
+    //     a DualSense/DS4 pad is connected       -> PlayStation prompts
+    //     LARP_CONTROLS=pad, or an XInput pad    -> stock Xbox prompts
+    //     no controller at all                   -> keyboard key caps
+    //   LARP_PROMPTS=playstation|ps|dualsense: force PlayStation prompts
+    //   LARP_PROMPTS=keys|keycaps|keyboard|kb: force PC keyboard key-cap prompts
+    //   LARP_PROMPTS=xbox: keep stock Xbox prompts
     {
-        use larp_game::prompts::{Style, hook::Mode};
-        use larp_hle::modules::gameinput::mouse::ControlsMode;
-        let mode = match prompts_asked(std::env::var_os("LARP_PROMPTS").as_deref()) {
+        let style = match prompts_asked(std::env::var_os("LARP_PROMPTS").as_deref()) {
+            PromptsAsked::Auto => auto_prompt_style(),
             PromptsAsked::Xbox => None,
-            PromptsAsked::Forced(style) => Some(Mode::Fixed(style)),
-            PromptsAsked::Auto if larp_hle::modules::gameinput::mouse::controls_mode() == ControlsMode::Auto => {
-                let initial = auto_prompt_style();
-                Some(Mode::Follow { initial_pad: initial != Some(Style::KeyCaps), pad: initial.filter(|style| *style == Style::PlayStation) })
-            }
-            PromptsAsked::Auto => auto_prompt_style().map(Mode::Fixed),
+            PromptsAsked::Forced(style) => Some(style),
         };
-        if let (Some(mode), Some(build)) = (mode, build) {
-            if larp_hle::modules::gameinput::mouse::mnk_enabled() {
-                larp_game::prompts::use_bound_keys(larp_hle::modules::gameinput::mouse::bound_keys());
+        if let Some(style) = style {
+            let label = match style {
+                larp_game::prompts::Style::PlayStation => "PlayStation symbols",
+                larp_game::prompts::Style::KeyCaps => "Keyboard key caps",
+            };
+            
+            if style == larp_game::prompts::Style::KeyCaps
+                && larp_hle::modules::gameinput::mouse::mnk_enabled()
+            {
+                larp_game::prompts::use_bound_keys(
+                    larp_hle::modules::gameinput::mouse::bound_keys(),
+                );
             }
-            match unsafe { larp_game::prompts::hook::install(&image, build.key_prompts, mode) } {
-                Ok(()) => println!("prompts        icon hook placed"),
-                Err(refused) => println!("prompts        {refused}"),
+            
+            if let Some(b) = build {
+                match unsafe { larp_game::prompts::hook::install(&image, b.key_prompts, style) } {
+                    Ok(()) => println!("prompts        {label}: hook placed"),
+                    Err(refused) => println!("prompts        {label}: {refused}"),
+                }
             }
         }
+        larp_hle::modules::gameinput::install_dualsense_triggers();
     }
     // Reserve a virtual-only cushion below 4 GiB before the host D3D12 device
     // (e.g. AMD `amdxc64.dll`) is created, so the title's 32-bit descriptor
@@ -214,6 +229,7 @@ pub fn run(
     crate::subrender::recording_threads(&hash, image.base());
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
+    crate::hooks::fence_wait(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
     crate::hooks::spatial_audio_init(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());
@@ -239,7 +255,6 @@ pub fn run(
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
-    crate::turkish_subtitles::install(&hash, image.base());
     crate::hooks::lod_scale(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
@@ -251,6 +266,7 @@ pub fn run(
     crate::hooks::mip_counts(&hash, image.base());
     #[cfg(feature = "diagnostics")]
     crate::hooks::speech(&hash, image.base());
+    crate::turkish_subtitles::install(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
     // Direct 1:1 mouse camera (`LARP_MOUSE_CAMERA=direct`), before the title runs.
@@ -466,6 +482,12 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     }
     if !ready {
         not_used("neither DLSS, FSR nor DittoSR is there");
+        // #4191: frame generation goes by the layer's upscaler, and the menu
+        // still takes it; said here, with what an UPDATE package alone lacks.
+        println!("dlss           no frame generation in this run either: it goes by the layer's upscaler");
+        if let Some(hint) = std::env::current_exe().ok().as_deref().and_then(Path::parent).and_then(runtimes_hint) {
+            println!("dlss           {hint}");
+        }
         return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not
@@ -485,6 +507,30 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What to say where neither the `fsr` nor the `dlss` folder is in
+/// `exe_dir` (larp.exe's): an UPDATE package extracted into a new folder
+/// has neither, and then no upscaler or frame generation of the layer's.
+fn runtimes_hint(exe_dir: &Path) -> Option<&'static str> {
+    (!exe_dir.join("fsr").is_dir() && !exe_dir.join("dlss").is_dir()).then_some(
+        "neither an fsr nor a dlss folder is beside larp.exe: the FULL package carries both, the UPDATE package neither (it goes over a FULL install)",
+    )
+}
+
+#[cfg(test)]
+mod runtimes_hint_tests {
+    /// #4191: the UPDATE package alone has no `fsr` folder.
+    #[test]
+    fn the_hint_is_given_only_where_both_folders_are_missing() {
+        let dir = std::env::temp_dir().join(format!("larp-runtimes-hint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(super::runtimes_hint(&dir).is_some());
+        std::fs::create_dir_all(dir.join("fsr")).unwrap();
+        assert!(super::runtimes_hint(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The debugging aids (README): scheduled stack dumps.

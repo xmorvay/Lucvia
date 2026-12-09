@@ -13,32 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use canvas::{Align, Canvas};
 use paint::Snapshot;
-
-fn signature(c: &mut Canvas, x: f32, y: f32) -> f32 {
-    c.text(x, y, 12.0 * c.k, 400, [218, 209, 231], 1.0, Align::Left, "morvay ; ?")
-}
-
-pub(super) fn sign_head(picture: &mut super::Picture, look: super::Look) {
-    let left = look.px(look.margin);
-    let width = look.px(96).min(picture.width.saturating_sub(left));
-    let height = look.px(look.margin + (2 * look.row - 2 * super::GLYPH_H) / 2).min(picture.height);
-    if width == 0 || height == 0 {
-        return;
-    }
-    let mut c = Canvas::new(width, height);
-    c.k = look.scale;
-    signature(&mut c, 0.0, 0.0);
-    for (y, row) in c.px.chunks_exact(width as usize * 4).enumerate() {
-        let start = y * picture.width as usize + left as usize;
-        for (p, ink) in picture.pixels[start..].iter_mut().zip(row.chunks_exact(4)) {
-            for i in 0..3 {
-                p[i] = ink[i].saturating_add(((u16::from(p[i]) * u16::from(255 - ink[3]) + 127) / 255) as u8);
-            }
-        }
-    }
-}
 
 /// How often the panel is painted anew.
 const EVERY: Duration = Duration::from_millis(500);
@@ -272,45 +247,6 @@ mod tests {
         let mut r = recorder_with(200);
         r.minute[0].1 = 90.0;
         assert_eq!(r.snapshot(2000.0, 0).low1_fps, 20.0);
-    }
-
-    #[test]
-    fn medium_label_stays_above_fps() {
-        for scale in [0.5, 0.75, 1.0, 1.5, 4.0] {
-            let look = super::super::Look::corner(scale);
-            let width = look.px(384);
-            let height = look.px(68);
-            let background = super::super::BACKGROUND;
-            let mut picture = super::super::Picture {
-                width,
-                height,
-                pixels: vec![background; (width * height) as usize],
-                rgba: None,
-            };
-            sign_head(&mut picture, look);
-            let fps_top = look.px(look.margin + look.row - super::super::GLYPH_H);
-            let end = (width * fps_top) as usize;
-            assert!(picture.pixels[..end].iter().any(|&p| p != background));
-            assert!(picture.pixels[end..].iter().all(|&p| p == background));
-        }
-    }
-
-    #[test]
-    fn small_label_fits_above_fps() {
-        let s = recorder_with(0).snapshot(1000.0, 0);
-        for height in [720, 1080, 2160] {
-            let canvas = small::paint(&s, height);
-            let k = canvas.k;
-            let mut label = Canvas::new(canvas.w, canvas.h);
-            label.k = k;
-            let width = signature(&mut label, 14.0 * k, 4.0 * k);
-            assert!(width > 0.0 && width + 14.0 * k < canvas.w as f32);
-            let stride = canvas.w as usize * 4;
-            let last = label.px.chunks_exact(stride).rposition(|row| row.iter().any(|&v| v != 0)).unwrap();
-            let end = (last + 1) * stride;
-            assert_eq!(canvas.px[..end], label.px[..end]);
-            assert!(canvas.px[end..].iter().any(|&v| v != 0));
-        }
     }
 
     /// The panel over a grey picture, at several screens' sizes, written where

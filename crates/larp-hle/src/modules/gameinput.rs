@@ -507,6 +507,9 @@ fn menu_poll_state(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> (u32, 
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
+    if mouse::first_person_key_held(keys) {
+        held |= menu::FIRST_PERSON;
+    }
     for pad in pads.iter().flatten() {
         // Controller toggle for the F10 settings menu (Issue #32):
         // View + Menu (Back+Start / Create+Options) or LB + RB + View.
@@ -812,8 +815,6 @@ struct Slot {
 
 struct State {
     mapped: bool,
-    previous_prompt_pads: [PadState; PADS],
-    previous_prompt_keys: [bool; 256],
     taps: [taps::Taps; FALLBACK + 1],
     slots: [Slot; DEVICES],
     callbacks: Vec<Registration>,
@@ -870,8 +871,6 @@ impl Hub {
             source: Mutex::new(source),
             state: Mutex::new(State {
                 mapped: true,
-                previous_prompt_pads: [PadState::default(); PADS],
-                previous_prompt_keys: [false; 256],
                 taps: Default::default(),
                 slots: Default::default(),
                 callbacks: Vec::new(),
@@ -1010,30 +1009,8 @@ impl State {
             pads = pads.map(|p| p.map(|_| PadState::default()));
             keys.clear();
         }
-        if !blocked && larp_game::prompts::hook::follows_input() {
-            let mut pad_activity = false;
-            for (pad, previous) in pads.iter().zip(&mut self.previous_prompt_pads) {
-                let pad = pad.unwrap_or_default();
-                pad_activity |= pad.buttons & !previous.buttons != 0
-                    || (!previous.pressed() && pad.pressed());
-                *previous = pad;
-            }
-            let mut held = [false; 256];
-            for key in &keys {
-                held[usize::from(key.virtual_key)] = true;
-            }
-            let key_activity = held.iter().zip(self.previous_prompt_keys).any(|(&held, was)| held && !was);
-            self.previous_prompt_keys = held;
-            if pad_activity {
-                larp_game::prompts::hook::note_input(true);
-            } else if key_activity && mouse::mnk_enabled() {
-                larp_game::prompts::hook::note_input(false);
-            }
-        }
         let any_pad = pads.iter().any(Option::is_some);
-        let keyboard_available =
-            !any_pad || mouse::mnk_enabled() || mouse::controls_mode() == mouse::ControlsMode::Pad;
-        let mapped = !blocked && keyboard_available && maps_keys();
+        let mapped = !blocked && maps_keys();
         if std::mem::replace(&mut self.mapped, mapped) != mapped {
             // Relative mouse packets received during the other device's turn
             // must not all become one turn of the camera on hand-off.

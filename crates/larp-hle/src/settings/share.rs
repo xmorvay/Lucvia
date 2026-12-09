@@ -30,7 +30,7 @@ use super::{LAYER_KEYS, Pick, State, look, menu, parse as parse_choice, save};
 const NOTE_COLUMNS: usize = 74;
 
 /// The file the export writes, beside `settings.ini`.
-pub(super) const FILE_NAME: &str = "lucvia-settings-export.ini";
+pub(super) const FILE_NAME: &str = "larp-settings-export.ini";
 /// The format's name and version, in `[larp-settings]`.
 const FORMAT: &str = "larp-settings";
 const VERSION: u32 = 1;
@@ -108,7 +108,6 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
     out.push(entry(CONTROLS_SECTION, "wheel_invert", if mouse::wheel_invert() { "1" } else { "0" }));
     out.push(entry(CONTROLS_SECTION, "vehicle_auto_center", mouse::vehicle_auto_center_mode().ini_value()));
     out.push(entry(CONTROLS_SECTION, "keyboard_driving", if mouse::keyboard_driving_wanted() { "1" } else { "0" }));
-    out.push(entry(CONTROLS_SECTION, "lmb_melee", if mouse::left_click_melee() { "1" } else { "0" }));
     // A preset profile is its name; only a custom layout lists its keys.
     if profile == Profile::Custom {
         for m in mouse::CONTROLS {
@@ -124,7 +123,7 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
 /// The export's text.
 pub(super) fn render(entries: &[Entry]) -> String {
     let mut out = String::from(
-        "; Lucvia settings export (F10 menu). Share this file and import it with\n\
+        "; LarpCity settings export (F10 menu). Share this file and import it with\n\
          ; F10 > Import settings (Picture tab; Display tab in the new look).\n\
          ; Never in it: folders (pipeline cache), paths, DLLs, device names,\n\
          ; memory budgets. Unknown keys are ignored and invalid values skipped.\n\n",
@@ -306,10 +305,6 @@ pub(super) fn plan(lines: &[Line]) -> Plan {
                 },
                 "sensitivity" => match l.value.parse::<f32>().ok().filter(|v| (mouse::MIN_SENS..=mouse::MAX_SENS).contains(v)) {
                     Some(v) => plan.controls.sensitivity = Some(v),
-                    None => bad(&mut plan),
-                },
-                "lmb_melee" => match flag(&l.value) {
-                    Some(v) => plan.controls.left_click_melee = Some(v),
                     None => bad(&mut plan),
                 },
                 "keyboard_driving" => match flag(&l.value) {
@@ -972,9 +967,9 @@ mod tests {
         let bare = Path::new("settings.ini");
         assert_eq!(bare.parent(), Some(Path::new("")));
         assert_eq!(absolute_clean(bare.parent().unwrap()), absolute_clean(&cwd));
-        let rel = absolute_clean(Path::new(r"sub\..\lucvia-settings-export.ini"));
+        let rel = absolute_clean(Path::new(r"sub\..\larp-settings-export.ini"));
         assert!(rel.is_absolute(), "{rel:?}");
-        assert_eq!(rel, absolute_clean(&cwd).join("lucvia-settings-export.ini"));
+        assert_eq!(rel, absolute_clean(&cwd).join("larp-settings-export.ini"));
         assert!(!rel.to_string_lossy().starts_with(r"\\?\"));
         #[cfg(windows)]
         {
@@ -986,8 +981,8 @@ mod tests {
     #[test]
     fn a_long_path_keeps_its_end_in_the_note() {
         assert_eq!(shorten_tail("short", 10), "short");
-        let s = shorten_tail(r"C:\Users\someone\AppData\Local\Game\lucvia-settings-export.ini", 30);
+        let s = shorten_tail(r"C:\Users\someone\AppData\Local\Game\larp-settings-export.ini", 30);
         assert_eq!(s.chars().count(), 30);
-        assert!(s.starts_with("...") && s.ends_with("lucvia-settings-export.ini"), "{s}");
+        assert!(s.starts_with("...") && s.ends_with("larp-settings-export.ini"), "{s}");
     }
 }
